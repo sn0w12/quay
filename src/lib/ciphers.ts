@@ -281,6 +281,7 @@ export async function decryptCipher(
         name: name || "Untitled",
         notes,
         favorite: Boolean(raw.favorite),
+        reprompt: typeof raw.reprompt === "number" ? raw.reprompt : 0,
         folderId: raw.folderId ?? null,
         organizationId: raw.organizationId ?? null,
         login,
@@ -321,6 +322,58 @@ async function encryptField(key: SymmetricKey, value: string): Promise<string> {
     return encryptString(key, value);
 }
 
+function mergeLogin(
+    existing: LoginData,
+    patch: Partial<LoginData> | undefined
+): LoginData {
+    return {
+        username: patch?.username ?? existing.username,
+        password: patch?.password ?? existing.password,
+        totp: patch?.totp ?? existing.totp,
+        uris: patch?.uris ?? existing.uris,
+    };
+}
+
+function mergeIdentity(
+    existing: IdentityData,
+    patch: Partial<IdentityData> | undefined
+): IdentityData {
+    const merged: IdentityData = { ...existing };
+    if (!patch) return merged;
+    for (const field of IDENTITY_FIELDS) {
+        const value = patch[field];
+        if (value !== undefined) merged[field] = value;
+    }
+    return merged;
+}
+
+export function mergeItemInput(
+    existing: VaultItem,
+    input: ItemInput
+): ItemInput {
+    const sameType = existing.type === input.type;
+    return {
+        ...input,
+        notes: input.notes ?? existing.notes,
+        favorite: input.favorite ?? existing.favorite,
+        reprompt: input.reprompt ?? existing.reprompt,
+        folderId:
+            input.folderId === undefined ? existing.folderId : input.folderId,
+        login:
+            sameType && input.type === CipherType.Login
+                ? mergeLogin(existing.login ?? emptyLogin(), input.login)
+                : input.login,
+        identity:
+            sameType && input.type === CipherType.Identity
+                ? mergeIdentity(
+                      existing.identity ?? emptyIdentity(),
+                      input.identity
+                  )
+                : input.identity,
+        passkeys: input.passkeys ?? existing.passkeys,
+    };
+}
+
 export async function encryptItemInput(
     userKey: SymmetricKey,
     input: ItemInput
@@ -331,7 +384,7 @@ export async function encryptItemInput(
         notes: input.notes ? await encryptString(userKey, input.notes) : null,
         favorite: Boolean(input.favorite),
         folderId: input.folderId ?? null,
-        reprompt: 0,
+        reprompt: input.reprompt ?? 0,
     };
 
     if (input.type === CipherType.Login) {

@@ -4,6 +4,7 @@ import {
     decryptCiphers,
     decryptFolders,
     encryptItemInput,
+    mergeItemInput,
 } from "@/lib/ciphers";
 import {
     bytesToB64,
@@ -19,6 +20,7 @@ import {
     type RawCipher,
     type RawFolder,
     type RawProfile,
+    type VaultItem,
 } from "@/lib/types";
 
 const userKey = symmetricKeyFromBytes(randomBytes(64));
@@ -249,6 +251,99 @@ describe("cipher encryption", () => {
             "Lovelace"
         );
         expect(identity.email).toBeNull();
+    });
+
+    it("decrypts reprompt and totp fields", async () => {
+        const raw = await makeRawCipher({
+            reprompt: 2,
+            login: {
+                username: await encryptString(userKey, "ada"),
+                password: await encryptString(userKey, "s3cret!"),
+                totp: await encryptString(userKey, "JBSWY3DPEHPK3PXP"),
+                uris: [],
+            },
+        });
+        const [item] = await decryptCiphers(userKey, [raw]);
+        expect(item.reprompt).toBe(2);
+        expect(item.login?.totp).toBe("JBSWY3DPEHPK3PXP");
+    });
+
+    it("encrypts favorite, reprompt, and totp", async () => {
+        const payload = await encryptItemInput(userKey, {
+            type: CipherType.Login,
+            name: "Example",
+            favorite: true,
+            reprompt: 1,
+            login: {
+                username: "user",
+                password: "pass",
+                totp: "JBSWY3DPEHPK3PXP",
+                uris: ["https://example.com"],
+            },
+        });
+        expect(payload.favorite).toBe(true);
+        expect(payload.reprompt).toBe(1);
+        const login = payload.login as { totp: string };
+        expect(await decryptString(userKey, login.totp)).toBe(
+            "JBSWY3DPEHPK3PXP"
+        );
+    });
+
+    it("merges updates without dropping omitted fields", () => {
+        const existing: VaultItem = {
+            id: "cipher-1",
+            type: CipherType.Login,
+            name: "GitHub",
+            notes: "Work account",
+            favorite: true,
+            reprompt: 2,
+            folderId: "folder-1",
+            login: {
+                username: "ada",
+                password: "old",
+                totp: "JBSWY3DPEHPK3PXP",
+                uris: ["https://github.com/login"],
+            },
+            identity: null,
+        };
+
+        const merged = mergeItemInput(existing, {
+            id: "cipher-1",
+            type: CipherType.Login,
+            name: "GitHub",
+            notes: "Changed",
+            login: { password: "new" },
+        });
+        expect(merged).toMatchObject({
+            notes: "Changed",
+            favorite: true,
+            reprompt: 2,
+            folderId: "folder-1",
+            login: {
+                username: "ada",
+                password: "new",
+                totp: "JBSWY3DPEHPK3PXP",
+                uris: ["https://github.com/login"],
+            },
+        });
+
+        const cleared = mergeItemInput(existing, {
+            id: "cipher-1",
+            type: CipherType.Login,
+            name: "GitHub",
+            notes: "",
+            favorite: false,
+            reprompt: 0,
+            folderId: null,
+            login: { username: "", password: "", totp: "", uris: [] },
+        });
+        expect(cleared).toMatchObject({
+            notes: "",
+            favorite: false,
+            reprompt: 0,
+            folderId: null,
+            login: { username: "", password: "", totp: "", uris: [] },
+        });
     });
 
     it("decrypts folders and skips broken names", async () => {

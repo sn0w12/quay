@@ -36,6 +36,7 @@ export interface VaultItem {
     name: string;
     notes: string;
     favorite: boolean;
+    reprompt: number;
     folderId: string | null;
     organizationId?: string | null;
     login: LoginData | null;
@@ -54,6 +55,7 @@ export interface ItemInput {
     name: string;
     notes?: string;
     favorite?: boolean;
+    reprompt?: number;
     folderId?: string | null;
     login?: Partial<LoginData>;
     identity?: Partial<IdentityData>;
@@ -115,6 +117,7 @@ export interface RawCipher {
     name: string;
     notes?: string | null;
     favorite?: boolean;
+    reprompt?: number | null;
     key?: string | null;
     login?: RawLogin | null;
     identity?: Record<string, string | null | undefined> | null;

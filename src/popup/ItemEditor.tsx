@@ -21,6 +21,7 @@ import { SelectField, type SelectOption } from "@/ui/components/select";
 import { Spinner } from "@/ui/components/spinner";
 import { Tabs, TabsIndicator, TabsList, TabsTab } from "@/ui/components/tabs";
 import { Textarea } from "@/ui/components/textarea";
+import { LabeledSwitch } from "@/ui/labeled-switch";
 
 import { errorMessage, PAGE_WRAPPER, type VaultData } from "./shared";
 
@@ -75,6 +76,14 @@ function emptyIdentity(): IdentityData {
     };
 }
 
+function initialFavorite(item: VaultItem | null): boolean {
+    return item?.favorite ?? false;
+}
+
+function initialTotp(item: VaultItem | null): string {
+    return item?.login?.totp ?? "";
+}
+
 interface ItemEditorProps {
     item: VaultItem | null;
     initialType: number;
@@ -101,6 +110,7 @@ export function ItemEditor(props: ItemEditorProps) {
     );
     const [notes, setNotes] = createSignal(initial?.notes ?? "");
     const [folderId, setFolderId] = createSignal(initial?.folderId ?? "none");
+    const [favorite, setFavorite] = createSignal(initialFavorite(initial));
     const [identity, setIdentity] = createSignal<IdentityData>({
         ...emptyIdentity(),
         ...initial?.identity,
@@ -145,6 +155,7 @@ export function ItemEditor(props: ItemEditorProps) {
             login = {
                 username: username().trim(),
                 password: password(),
+                totp: initialTotp(initial),
                 uris: parsedUris,
             };
         }
@@ -153,6 +164,7 @@ export function ItemEditor(props: ItemEditorProps) {
             type: currentType,
             name: itemName,
             notes: notes(),
+            favorite: favorite(),
             folderId: folderId() === "none" ? null : folderId(),
             ...(currentType === CipherType.Login
                 ? { login }
@@ -294,6 +306,12 @@ export function ItemEditor(props: ItemEditorProps) {
                     value={folderId()}
                     items={folderItems()}
                     onValueChange={setFolderId}
+                />
+
+                <LabeledSwitch
+                    label="Favorite"
+                    checked={favorite()}
+                    onCheckedChange={setFavorite}
                 />
 
                 <Field name="notes">

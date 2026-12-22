@@ -16,6 +16,7 @@ import {
     decryptCiphers,
     decryptFolders,
     encryptItemInput,
+    mergeItemInput,
 } from "@/lib/ciphers";
 import {
     b64ToBytes,
@@ -603,8 +604,18 @@ async function saveItem(
             "Only login and identity items are supported"
         );
     }
-    if (input.type === CipherType.Login) {
-        const login = input.login ?? {};
+    const existing = input.id
+        ? current.session.items.find((item) => item.id === input.id)
+        : undefined;
+    if (existing?.organizationId) {
+        throw new VaultError(
+            "organization-item",
+            "Items shared with an organization can't be edited here"
+        );
+    }
+    const merged = existing ? mergeItemInput(existing, input) : input;
+    if (merged.type === CipherType.Login) {
+        const login = merged.login ?? {};
         const hasSecret = Boolean(
             login.password ||
             login.username ||
@@ -616,27 +627,9 @@ async function saveItem(
                 "Add a username, password, or website"
             );
     }
-    if (input.id) {
-        const existing = current.session.items.find(
-            (item) => item.id === input.id
-        );
-        if (existing?.organizationId) {
-            throw new VaultError(
-                "organization-item",
-                "Items shared with an organization can't be edited here"
-            );
-        }
-    }
-    let passkeys = input.passkeys;
-    if (passkeys === undefined && input.id) {
-        passkeys = current.session.items.find(
-            (item) => item.id === input.id
-        )?.passkeys;
-    }
     const payload = await encryptItemInput(current.userKey, {
-        ...input,
+        ...merged,
         name,
-        passkeys,
     });
     await withToken(async (token) => {
         if (input.id) {
