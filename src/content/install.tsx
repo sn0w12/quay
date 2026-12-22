@@ -182,7 +182,7 @@ export function installUi(): void {
                         id: match.id,
                     });
                     if (secret.kind === "identity") {
-                        fillIdentity(secret.identity);
+                        fillIdentity(secret.identity, state.anchor);
                         state.anchor.focus({ preventScroll: true });
                     }
                 }

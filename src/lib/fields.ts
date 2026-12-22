@@ -762,9 +762,13 @@ function identityValue(identity: IdentityData, key: IdentityKey): string {
     return identity[key] ?? "";
 }
 
-export function fillIdentity(identity: IdentityData): number {
+export function fillIdentity(
+    identity: IdentityData,
+    focused?: HTMLInputElement
+): number {
+    const scope = focused ? getScope(focused) : document;
     let filled = 0;
-    for (const input of collectInputs(document)) {
+    for (const input of collectInputs(scope)) {
         if (!isFillableInput(input) || !isVisible(input)) continue;
         if ((input.getAttribute("type") ?? "").toLowerCase() === "password")
             continue;

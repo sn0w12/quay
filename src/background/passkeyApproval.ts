@@ -128,8 +128,14 @@ function openPasskeyWindow(id: string): void {
         .catch(() => finish(id, { approved: false }));
 }
 
+function isExtensionUiPort(port: Browser.runtime.Port): boolean {
+    const sender = port.sender;
+    if (!sender || sender.id !== browser.runtime.id) return false;
+    return (sender.url ?? "").startsWith(browser.runtime.getURL("/"));
+}
+
 browser.runtime.onConnect.addListener((port) => {
-    if (port.name !== "passkey.ui") return;
+    if (port.name !== "passkey.ui" || !isExtensionUiPort(port)) return;
     let attachedId: string | null = null;
     port.onMessage.addListener((message: { id?: unknown } | undefined) => {
         const id = typeof message?.id === "string" ? message.id : "";

@@ -1,6 +1,7 @@
 import { browser } from "wxt/browser";
 
 import type { VaultStatus } from "@/lib/messages";
+import { stripPasskeyPrivateKeys } from "@/lib/sanitize";
 import type { Folder, VaultItem } from "@/lib/types";
 import type { VaultData } from "@/popup/shared";
 
@@ -86,7 +87,7 @@ function buildStatus(
 
 function buildVault(auth: AuthRecord | null, stored: SessionRecord): VaultData {
     return {
-        items: stored.items ?? [],
+        items: stripPasskeyPrivateKeys(stored.items ?? []),
         folders: stored.folders ?? [],
         email: stored.email ?? auth?.email ?? "",
         serverUrl: stored.serverUrl ?? auth?.serverUrl ?? "",

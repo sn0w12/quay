@@ -148,6 +148,7 @@ export async function prelogin(
 ): Promise<PreloginResponse> {
     const response = await fetch(`${baseUrl}/identity/accounts/prelogin`, {
         method: "POST",
+        credentials: "omit",
         headers: {
             "Content-Type": "application/json",
             Accept: "application/json",
@@ -240,6 +241,7 @@ export async function login(params: LoginParams): Promise<TokenResponse> {
     }
     const response = await fetch(`${params.baseUrl}/identity/connect/token`, {
         method: "POST",
+        credentials: "omit",
         headers: {
             "Content-Type": "application/x-www-form-urlencoded; charset=utf-8",
             Accept: "application/json",
@@ -261,6 +263,7 @@ export async function refreshToken(
     form.set("refresh_token", refresh);
     const response = await fetch(`${baseUrl}/identity/connect/token`, {
         method: "POST",
+        credentials: "omit",
         headers: {
             "Content-Type": "application/x-www-form-urlencoded; charset=utf-8",
             Accept: "application/json",
@@ -277,6 +280,8 @@ export async function fetchSync(
     accessToken: string
 ): Promise<SyncResponse> {
     const response = await fetch(`${baseUrl}/api/sync`, {
+        credentials: "omit",
+        cache: "no-store",
         headers: {
             Authorization: `Bearer ${accessToken}`,
             Accept: "application/json",
@@ -300,6 +305,7 @@ export async function createCipher(
 ): Promise<void> {
     const response = await fetch(`${baseUrl}/api/ciphers`, {
         method: "POST",
+        credentials: "omit",
         headers: {
             Authorization: `Bearer ${accessToken}`,
             "Content-Type": "application/json",
@@ -327,6 +333,7 @@ export async function updateCipher(
         `${baseUrl}/api/ciphers/${encodeURIComponent(id)}`,
         {
             method: "PUT",
+            credentials: "omit",
             headers: {
                 Authorization: `Bearer ${accessToken}`,
                 "Content-Type": "application/json",
@@ -355,11 +362,19 @@ export async function deleteCipher(
         Authorization: `Bearer ${accessToken}`,
         Accept: "application/json",
     };
-    const response = await fetch(`${url}/delete`, { method: "PUT", headers });
+    const response = await fetch(`${url}/delete`, {
+        method: "PUT",
+        credentials: "omit",
+        headers,
+    });
     if (response.ok) return;
     if (response.status === 404 || response.status === 405) {
         // Older Vaultwarden versions used DELETE on the cipher itself for a soft delete.
-        const legacy = await fetch(url, { method: "DELETE", headers });
+        const legacy = await fetch(url, {
+            method: "DELETE",
+            credentials: "omit",
+            headers,
+        });
         if (legacy.ok || legacy.status === 404) return;
         const body = await readJson(legacy);
         throw new ApiError(

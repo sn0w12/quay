@@ -24,6 +24,13 @@ export default defineConfig({
                 "Autofill logins and identities, generate passwords, and manage items in your Vaultwarden vault.",
             permissions,
             host_permissions: ["<all_urls>"],
+            content_security_policy:
+                manifestVersion === 3
+                    ? {
+                          extension_pages:
+                              "script-src 'self'; object-src 'self';",
+                      }
+                    : "script-src 'self'; object-src 'self';",
             action: {
                 default_title: "Vaultwarden Vault",
             },

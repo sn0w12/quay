@@ -81,6 +81,8 @@ import {
     isEncryptedEnvelope,
 } from "@/lib/secureStore";
 
+import { stripPasskeyPrivateKeys } from "@/lib/sanitize";
+
 import { requestBasicAuthApproval } from "./basicAuthApproval";
 import { clearGeneratorHistory } from "./generatorHistory";
 import {
@@ -418,7 +420,7 @@ function snapshot(
 ): VaultSnapshot & { syncError?: string | null } {
     if (!session) throw new VaultError("locked", "Unlock your vault first");
     return {
-        items: session.items,
+        items: stripPasskeyPrivateKeys(session.items),
         folders: session.folders,
         email: session.email,
         serverUrl: session.serverUrl,
@@ -874,7 +876,13 @@ async function handleSaveGenerated(
     request: Extract<VaultRequest, { type: "vault.saveGenerated" }>,
     senderUrl: string | undefined
 ): Promise<VaultSnapshot & { syncError?: string | null }> {
-    const uri = senderUrl ?? request.uri;
+    let uri = senderUrl ?? request.uri;
+    try {
+        const parsed = new URL(uri);
+        uri = `${parsed.origin}${parsed.pathname}`;
+    } catch {
+        uri = "";
+    }
     const host = hostOfUrl(uri);
     const name = host ? host.replace(/^www\./, "") : "New login";
     return saveItem({
