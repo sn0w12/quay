@@ -1,3 +1,3 @@
-# vaultwarden-extension
+# Quay
 
 A lightweight [Vaultwarden](https://github.com/dani-garcia/vaultwarden) browser extension.

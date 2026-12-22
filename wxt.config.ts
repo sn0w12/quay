@@ -18,8 +18,8 @@ export default defineConfig({
             permissions.push("webRequestAuthProvider");
         }
         return {
-            name: "Vaultwarden Vault",
-            short_name: "Vault",
+            name: "Quay",
+            short_name: "Quay",
             description:
                 "Autofill logins and identities, generate passwords, and manage items in your Vaultwarden vault.",
             permissions,
@@ -32,7 +32,7 @@ export default defineConfig({
                       }
                     : "script-src 'self'; object-src 'self';",
             action: {
-                default_title: "Vaultwarden Vault",
+                default_title: "Quay",
             },
             commands: {
                 "fill-login": {
@@ -44,7 +44,7 @@ export default defineConfig({
                 ? {
                       browser_specific_settings: {
                           gecko: {
-                              id: "vaultwarden-extension@local",
+                              id: "quay@local",
                               strict_min_version: "128.0",
                           },
                       },
