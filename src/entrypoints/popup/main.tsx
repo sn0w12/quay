@@ -1,6 +1,7 @@
 import { render } from "@solidjs/web";
 
 import "@/styles/app.css";
+import { readInitialState } from "@/popup/initial";
 import { ScrollArea } from "@/ui/components/scroll-area";
 
 import { App } from "./App";
@@ -12,10 +13,12 @@ const applyColorScheme = () => {
 applyColorScheme();
 query.addEventListener("change", applyColorScheme);
 
+const initial = await readInitialState();
+
 render(
     () => (
         <ScrollArea class="flex max-h-150 flex-col">
-            <App />
+            <App initial={initial} />
         </ScrollArea>
     ),
     document.getElementById("root")!

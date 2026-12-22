@@ -4,6 +4,7 @@ import { browser } from "wxt/browser";
 
 import { sendVaultRequest, type VaultStatus } from "@/lib/messages";
 import { AuthView } from "@/popup/AuthView";
+import type { InitialPopupState } from "@/popup/initial";
 import { PasskeyPrompt } from "@/popup/PasskeyPrompt";
 import { errorMessage, type VaultData } from "@/popup/shared";
 import { VaultApp } from "@/popup/VaultApp";
@@ -12,11 +13,15 @@ import { Button } from "@/ui/components/button";
 import { Icon } from "@/ui/components/icon";
 import { Spinner } from "@/ui/components/spinner";
 
-export function App() {
-    const [status, setStatus] = createSignal<VaultStatus | null>(null);
-    const [vault, setVault] = createSignal<VaultData | null>(null);
+export function App(props: { initial?: InitialPopupState | null }) {
+    const [status, setStatus] = createSignal<VaultStatus | null>(
+        props.initial?.status ?? null
+    );
+    const [vault, setVault] = createSignal<VaultData | null>(
+        props.initial?.vault ?? null
+    );
     const [fatal, setFatal] = createSignal<string | null>(null);
-    const [loading, setLoading] = createSignal(true);
+    const [loading, setLoading] = createSignal(!props.initial);
     const [passkeyId, setPasskeyId] = createSignal<string | null>(null);
     const queryPasskeyId = new URLSearchParams(location.search).get("id");
     let openedForPasskey = false;
@@ -82,7 +87,7 @@ export function App() {
     }
 
     async function bootstrap() {
-        setLoading(true);
+        if (!props.initial) setLoading(true);
         setFatal(null);
         browser.runtime
             .sendMessage({ type: "content.ensureDetector" })
@@ -104,14 +109,18 @@ export function App() {
         }
         const next = await refreshStatus();
         if (next?.state === "unlocked") {
+            if (vault()) return setLoading(false);
             try {
                 const data = await sendVaultRequest<VaultData>({
                     type: "vault.list",
                 });
                 setVault(data);
             } catch (caught) {
+                setVault(null);
                 setFatal(errorMessage(caught));
             }
+        } else {
+            setVault(null);
         }
         setLoading(false);
     }

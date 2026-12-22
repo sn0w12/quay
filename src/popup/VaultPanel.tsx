@@ -1,5 +1,5 @@
 import { ChevronRight, Fingerprint, Plus, Star } from "lucide";
-import { For, Show, createMemo } from "solid-js";
+import { For, Show, createEffect, createMemo, createSignal } from "solid-js";
 
 import type { VaultItem } from "@/lib/types";
 import { Button } from "@/ui/components/button";
@@ -19,9 +19,86 @@ interface VaultPanelProps {
     onAdd: () => void;
 }
 
+const ROW_PITCH_REM = 3.125;
+const OVERSCAN = 6;
+const DEFAULT_ROOT_PX = 16;
+
 export function VaultPanel(props: VaultPanelProps) {
     const filtered = createMemo(() =>
         sortItems(props.items.filter((item) => itemMatches(item, props.query)))
+    );
+    const indexById = createMemo(
+        () => new Map(filtered().map((item, index) => [item.id, index]))
+    );
+    const [scrollTop, setScrollTop] = createSignal(0);
+    const [viewportHeight, setViewportHeight] = createSignal(0);
+    const [pitch, setPitch] = createSignal(ROW_PITCH_REM * DEFAULT_ROOT_PX);
+    const range = createMemo(() => {
+        const count = filtered().length;
+        const rowPitch = pitch();
+        if (count === 0 || rowPitch <= 0) return { start: 0, end: 0 };
+        const start = Math.max(
+            0,
+            Math.floor(scrollTop() / rowPitch) - OVERSCAN
+        );
+        const end = Math.min(
+            count,
+            Math.ceil((scrollTop() + viewportHeight()) / rowPitch) + OVERSCAN
+        );
+        return { start, end };
+    });
+    const visible = createMemo(() =>
+        filtered().slice(range().start, range().end)
+    );
+    const [listEl, setListEl] = createSignal<HTMLDivElement>();
+    let viewportEl: HTMLElement | null = null;
+    let frame = 0;
+
+    createEffect(
+        () => listEl(),
+        (el) => {
+            if (!el) return;
+            const viewport = el.closest(
+                '[data-slot="scroll-area-viewport"]'
+            ) as HTMLElement | null;
+            if (!viewport) return;
+            viewportEl = viewport;
+            const rootPx =
+                parseFloat(
+                    getComputedStyle(document.documentElement).fontSize
+                ) || DEFAULT_ROOT_PX;
+            setPitch(ROW_PITCH_REM * rootPx);
+            setViewportHeight(viewport.clientHeight);
+            setScrollTop(viewport.scrollTop);
+            const onScroll = () => {
+                if (frame) return;
+                frame = requestAnimationFrame(() => {
+                    frame = 0;
+                    setScrollTop(viewport.scrollTop);
+                });
+            };
+            viewport.addEventListener("scroll", onScroll, { passive: true });
+            const resize =
+                typeof ResizeObserver === "undefined"
+                    ? null
+                    : new ResizeObserver(() => {
+                          setViewportHeight(viewport.clientHeight);
+                      });
+            resize?.observe(viewport);
+            return () => {
+                viewport.removeEventListener("scroll", onScroll);
+                resize?.disconnect();
+                if (frame) cancelAnimationFrame(frame);
+            };
+        }
+    );
+
+    createEffect(
+        () => props.query,
+        () => {
+            viewportEl?.scrollTo({ top: 0 });
+            setScrollTop(0);
+        }
     );
 
     return (
@@ -65,61 +142,90 @@ export function VaultPanel(props: VaultPanelProps) {
                 >
                     <ScrollArea class="flex max-h-86.5 flex-col" scrollFade>
                         <div
-                            class="flex flex-col gap-0.5"
+                            ref={setListEl}
+                            class="relative"
+                            style={{
+                                height: `${filtered().length * ROW_PITCH_REM}rem`,
+                            }}
                             data-slot="vault-list"
                         >
-                            <For each={filtered()}>
-                                {(item) => (
-                                    <Button
-                                        type="button"
-                                        variant="ghost"
-                                        data-slot="vault-row"
-                                        class="group h-auto w-full justify-start gap-2.5 rounded-lg px-2 py-1.5 text-left font-normal transition-colors"
-                                        onClick={() => props.onSelect(item.id)}
-                                    >
-                                        <Favicon
-                                            siteUrl={itemSiteUrl(item)}
-                                            name={item.name}
-                                        />
-                                        <span class="flex min-w-0 flex-1 flex-col">
-                                            <span class="flex items-center gap-1 truncate text-sm font-medium">
-                                                {item.name}
-                                                <Show when={item.favorite}>
-                                                    <Icon
-                                                        icon={Star}
-                                                        class="size-3 shrink-0 fill-warning text-warning"
-                                                    />
-                                                </Show>
-                                                <Show
-                                                    when={
-                                                        (item.passkeys
-                                                            ?.length ?? 0) > 0
-                                                    }
-                                                >
-                                                    <span
-                                                        class="inline-flex shrink-0 items-center gap-0.5 rounded-full border px-1.5 text-2xs leading-4 text-muted-foreground"
-                                                        data-slot="passkey-badge"
-                                                    >
-                                                        <Icon
-                                                            icon={Fingerprint}
-                                                            class="size-3"
-                                                        />
-                                                        {item.passkeys?.length}
+                            <For each={visible()}>
+                                {(item) => {
+                                    const top = () =>
+                                        (indexById().get(item.id) ?? 0) *
+                                        ROW_PITCH_REM;
+                                    return (
+                                        <div
+                                            class="absolute inset-x-0"
+                                            style={{ top: `${top()}rem` }}
+                                        >
+                                            <Button
+                                                type="button"
+                                                variant="ghost"
+                                                data-slot="vault-row"
+                                                class="group h-12 w-full shrink-0 justify-start gap-2.5 rounded-lg px-2 py-1.5 text-left font-normal transition-colors"
+                                                onClick={() =>
+                                                    props.onSelect(item.id)
+                                                }
+                                            >
+                                                <Favicon
+                                                    siteUrl={itemSiteUrl(item)}
+                                                    name={item.name}
+                                                />
+                                                <span class="flex min-w-0 flex-1 flex-col">
+                                                    <span class="flex items-center gap-1 truncate text-sm font-medium">
+                                                        {item.name}
+                                                        <Show
+                                                            when={item.favorite}
+                                                        >
+                                                            <Icon
+                                                                icon={Star}
+                                                                class="size-3 shrink-0 fill-warning text-warning"
+                                                            />
+                                                        </Show>
+                                                        <Show
+                                                            when={
+                                                                (item.passkeys
+                                                                    ?.length ??
+                                                                    0) > 0
+                                                            }
+                                                        >
+                                                            <span
+                                                                class="inline-flex shrink-0 items-center gap-0.5 rounded-full border px-1.5 text-2xs leading-4 text-muted-foreground"
+                                                                data-slot="passkey-badge"
+                                                            >
+                                                                <Icon
+                                                                    icon={
+                                                                        Fingerprint
+                                                                    }
+                                                                    class="size-3"
+                                                                />
+                                                                {
+                                                                    item
+                                                                        .passkeys
+                                                                        ?.length
+                                                                }
+                                                            </span>
+                                                        </Show>
                                                     </span>
-                                                </Show>
-                                            </span>
-                                            <Show when={itemSubtitle(item)}>
-                                                <span class="truncate text-xs text-muted-foreground">
-                                                    {itemSubtitle(item)}
+                                                    <Show
+                                                        when={itemSubtitle(
+                                                            item
+                                                        )}
+                                                    >
+                                                        <span class="truncate text-xs text-muted-foreground">
+                                                            {itemSubtitle(item)}
+                                                        </span>
+                                                    </Show>
                                                 </span>
-                                            </Show>
-                                        </span>
-                                        <Icon
-                                            icon={ChevronRight}
-                                            class="size-4 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100"
-                                        />
-                                    </Button>
-                                )}
+                                                <Icon
+                                                    icon={ChevronRight}
+                                                    class="size-4 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100"
+                                                />
+                                            </Button>
+                                        </div>
+                                    );
+                                }}
                             </For>
                         </div>
                     </ScrollArea>
