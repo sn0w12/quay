@@ -1,4 +1,4 @@
-import { TriangleAlert, WandSparkles } from "lucide";
+import { TriangleAlert } from "lucide";
 import { For, Show, createMemo, createSignal } from "solid-js";
 
 import { DEFAULT_GENERATOR_OPTIONS, generatePassword } from "@/lib/generator";
@@ -242,7 +242,6 @@ export function ItemEditor(props: ItemEditorProps) {
                                     )
                                 }
                             >
-                                <Icon icon={WandSparkles} class="size-3" />
                                 Generate
                             </Button>
                         </div>
