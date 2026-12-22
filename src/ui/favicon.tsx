@@ -1,6 +1,10 @@
 import { Show, createSignal } from "solid-js";
 
-import { defaultFaviconUrl, resolveFaviconUrl } from "@/lib/favicon";
+import {
+    cachedFaviconUrl,
+    defaultFaviconUrl,
+    resolveFaviconUrl,
+} from "@/lib/favicon";
 
 interface FaviconProps {
     url?: string | null;
@@ -9,21 +13,33 @@ interface FaviconProps {
     class?: string;
 }
 
+const loadedFavicons = new Set<string>();
+
 export function Favicon(props: FaviconProps) {
     const siteUrl = props.siteUrl ?? null;
     const fallback = siteUrl ? defaultFaviconUrl(siteUrl) : null;
-    const [src, setSrc] = createSignal<string | null>(props.url ?? fallback);
-    const [loaded, setLoaded] = createSignal(false);
+    const cached = siteUrl ? cachedFaviconUrl(siteUrl) : undefined;
+    const initialSrc = (cached || null) ?? props.url ?? fallback;
+    const [src, setSrc] = createSignal<string | null>(initialSrc);
+    const [loaded, setLoaded] = createSignal(
+        Boolean(initialSrc && loadedFavicons.has(initialSrc))
+    );
     const [failed, setFailed] = createSignal(false);
     const initial = () => (props.name.trim().charAt(0) || "?").toUpperCase();
 
-    if (siteUrl) {
+    if (siteUrl && cached === undefined) {
         void resolveFaviconUrl(siteUrl).then((resolved) => {
             if (!resolved || resolved === src()) return;
-            setLoaded(false);
+            setLoaded(loadedFavicons.has(resolved));
             setFailed(false);
             setSrc(resolved);
         });
+    }
+
+    function handleLoad() {
+        const value = src();
+        if (value) loadedFavicons.add(value);
+        setLoaded(true);
     }
 
     function handleError() {
@@ -31,6 +47,7 @@ export function Favicon(props: FaviconProps) {
         if (fallback && src() !== fallback) {
             setFailed(false);
             setSrc(fallback);
+            setLoaded(Boolean(loadedFavicons.has(fallback)));
             return;
         }
         setFailed(true);
@@ -58,7 +75,12 @@ export function Favicon(props: FaviconProps) {
                     decoding="async"
                     referrerpolicy="no-referrer"
                     draggable={false}
-                    onLoad={() => setLoaded(true)}
+                    ref={(el) => {
+                        if (el.complete && el.naturalWidth > 0) {
+                            handleLoad();
+                        }
+                    }}
+                    onLoad={handleLoad}
                     onError={handleError}
                 />
             </Show>
