@@ -14,6 +14,8 @@ import { itemMatches, itemSiteUrl, itemSubtitle, sortItems } from "./shared";
 interface VaultPanelProps {
     items: VaultItem[];
     query: string;
+    initialScrollTop?: number;
+    onScrollTopChange?: (top: number) => void;
     onQueryChange: (query: string) => void;
     onSelect: (id: string) => void;
     onAdd: () => void;
@@ -69,12 +71,18 @@ export function VaultPanel(props: VaultPanelProps) {
                 ) || DEFAULT_ROOT_PX;
             setPitch(ROW_PITCH_REM * rootPx);
             setViewportHeight(viewport.clientHeight);
+            const restoreTop = Math.max(0, props.initialScrollTop ?? 0);
+            if (restoreTop > 0) {
+                viewport.scrollTop = restoreTop;
+            }
             setScrollTop(viewport.scrollTop);
+            props.onScrollTopChange?.(viewport.scrollTop);
             const onScroll = () => {
                 if (frame) return;
                 frame = requestAnimationFrame(() => {
                     frame = 0;
                     setScrollTop(viewport.scrollTop);
+                    props.onScrollTopChange?.(viewport.scrollTop);
                 });
             };
             viewport.addEventListener("scroll", onScroll, { passive: true });
@@ -86,6 +94,7 @@ export function VaultPanel(props: VaultPanelProps) {
                       });
             resize?.observe(viewport);
             return () => {
+                props.onScrollTopChange?.(viewport.scrollTop);
                 viewport.removeEventListener("scroll", onScroll);
                 resize?.disconnect();
                 if (frame) cancelAnimationFrame(frame);
@@ -93,11 +102,15 @@ export function VaultPanel(props: VaultPanelProps) {
         }
     );
 
+    let previousQuery = props.query;
     createEffect(
         () => props.query,
-        () => {
+        (query) => {
+            if (query === previousQuery) return;
+            previousQuery = query;
             viewportEl?.scrollTo({ top: 0 });
             setScrollTop(0);
+            props.onScrollTopChange?.(0);
         }
     );
 

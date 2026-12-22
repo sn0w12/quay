@@ -53,6 +53,7 @@ export function VaultApp(props: VaultAppProps) {
     const [syncError, setSyncError] = createSignal<string | null>(
         props.data.syncError ?? null
     );
+    let vaultScrollTop = 0;
 
     const selectedItem = createMemo(
         () => props.data.items.find((item) => item.id === selectedId()) ?? null
@@ -148,6 +149,10 @@ export function VaultApp(props: VaultAppProps) {
                                     <VaultPanel
                                         items={props.data.items}
                                         query={query()}
+                                        initialScrollTop={vaultScrollTop}
+                                        onScrollTopChange={(top) => {
+                                            vaultScrollTop = top;
+                                        }}
                                         onQueryChange={setQuery}
                                         onSelect={setSelectedId}
                                         onAdd={() =>
