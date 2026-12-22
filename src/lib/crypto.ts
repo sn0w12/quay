@@ -152,7 +152,7 @@ export async function deriveMasterKey(
         return pbkdf2(passwordBytes, salt, kdf.iterations);
     }
     if (kdf.kdf === KdfType.Argon2id) {
-        const { argon2id } = await import("hash-wasm");
+        const { argon2id } = await import("hash-wasm/dist/argon2.umd.min.js");
         const hash = await argon2id({
             password: passwordBytes,
             salt,

@@ -1,7 +1,5 @@
-import { Listbox, ListboxItem } from "@ui-sdk/solid/listbox";
-import { Popover, PopoverContent } from "@ui-sdk/solid/popover";
 import { Fingerprint, WandSparkles } from "lucide";
-import { For, Show, createMemo } from "solid-js";
+import { For, Show, createEffect, createMemo, createSignal } from "solid-js";
 
 import { faviconUrlForUri } from "@/lib/matching";
 import type { IdentityMatch, LoginMatch } from "@/lib/types";
@@ -98,6 +96,240 @@ function visualFieldAnchor(input: HTMLInputElement): HTMLElement {
     return best;
 }
 
+interface MenuLayout {
+    left: number;
+    top: number;
+    width: number;
+    side: "top" | "bottom";
+}
+
+const COLLISION_PADDING = 8;
+const SIDE_OFFSET = 4;
+
+function clamp(value: number, min: number, max: number): number {
+    return Math.min(Math.max(value, min), Math.max(min, max));
+}
+
+function computeMenuLayout(
+    anchor: HTMLElement,
+    menu: HTMLElement | undefined
+): MenuLayout {
+    const rect = anchor.getBoundingClientRect();
+    const visual = window.visualViewport;
+    const viewport = {
+        x: visual?.offsetLeft ?? 0,
+        y: visual?.offsetTop ?? 0,
+        width: visual?.width ?? document.documentElement.clientWidth,
+        height: visual?.height ?? document.documentElement.clientHeight,
+    };
+    const width = Math.min(
+        rect.width,
+        Math.max(0, viewport.width - COLLISION_PADDING * 2)
+    );
+    const height = menu?.offsetHeight ?? 0;
+    const belowTop = rect.bottom + SIDE_OFFSET;
+    const aboveTop = rect.top - height - SIDE_OFFSET;
+    const belowOverflow = Math.max(
+        0,
+        belowTop + height - (viewport.y + viewport.height - COLLISION_PADDING)
+    );
+    const aboveOverflow = Math.max(
+        0,
+        viewport.y + COLLISION_PADDING - aboveTop
+    );
+    const side =
+        belowOverflow > 0 && aboveOverflow < belowOverflow ? "top" : "bottom";
+    const left = clamp(
+        rect.x + rect.width / 2 - width / 2,
+        viewport.x + COLLISION_PADDING,
+        viewport.x + viewport.width - COLLISION_PADDING - width
+    );
+    const top = clamp(
+        side === "top" ? aboveTop : belowTop,
+        viewport.y + COLLISION_PADDING,
+        viewport.y + viewport.height - COLLISION_PADDING - height
+    );
+    return { left, top, width, side };
+}
+
+interface MenuPopupProps {
+    anchor: HTMLInputElement;
+    rows: MenuRow[];
+    onChoose: (value: string) => void;
+    onClose: () => void;
+}
+
+function MenuPopup(props: MenuPopupProps) {
+    const field = createMemo(() => visualFieldAnchor(props.anchor));
+    const [menuEl, setMenuEl] = createSignal<HTMLDivElement>();
+    const [layout, setLayout] = createSignal<MenuLayout>(
+        computeMenuLayout(field(), undefined)
+    );
+
+    createEffect(
+        () => ({ el: menuEl(), anchor: field() }),
+        ({ el, anchor }) => {
+            if (!el) return;
+            const update = () => setLayout(computeMenuLayout(anchor, el));
+            update();
+            const frame = requestAnimationFrame(update);
+            const onPointerDown = (event: PointerEvent) => {
+                const target = event.composedPath()[0] ?? event.target;
+                if (
+                    target instanceof Node &&
+                    (el.contains(target) || props.anchor.contains(target))
+                ) {
+                    return;
+                }
+                props.onClose();
+            };
+            document.addEventListener("scroll", update, true);
+            document.addEventListener("pointerdown", onPointerDown, true);
+            window.addEventListener("resize", update);
+            window.visualViewport?.addEventListener("resize", update);
+            window.visualViewport?.addEventListener("scroll", update);
+            const resize =
+                typeof ResizeObserver === "undefined"
+                    ? null
+                    : new ResizeObserver(update);
+            resize?.observe(el);
+            resize?.observe(anchor);
+            return () => {
+                cancelAnimationFrame(frame);
+                document.removeEventListener("scroll", update, true);
+                document.removeEventListener(
+                    "pointerdown",
+                    onPointerDown,
+                    true
+                );
+                window.removeEventListener("resize", update);
+                window.visualViewport?.removeEventListener("resize", update);
+                window.visualViewport?.removeEventListener("scroll", update);
+                resize?.disconnect();
+            };
+        }
+    );
+
+    function onKeyDown(event: KeyboardEvent) {
+        const el = menuEl();
+        if (!el) return;
+        if (event.key === "Escape") {
+            event.preventDefault();
+            event.stopPropagation();
+            props.onClose();
+            props.anchor.focus({ preventScroll: true });
+            return;
+        }
+        const items = Array.from(
+            el.querySelectorAll<HTMLElement>('[data-slot="listbox-item"]')
+        );
+        if (items.length === 0) return;
+        const target = event.target as HTMLElement | null;
+        const index = target ? items.indexOf(target) : -1;
+        if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+            event.preventDefault();
+            event.stopPropagation();
+            const offset = event.key === "ArrowDown" ? 1 : -1;
+            const nextIndex =
+                index === -1
+                    ? offset > 0
+                        ? 0
+                        : items.length - 1
+                    : (index + offset + items.length) % items.length;
+            items[nextIndex]?.focus();
+            return;
+        }
+        if (event.key === "Home" || event.key === "End") {
+            event.preventDefault();
+            event.stopPropagation();
+            items[event.key === "Home" ? 0 : items.length - 1]?.focus();
+            return;
+        }
+        if (event.key === "Enter" || event.key === " ") {
+            const item =
+                target?.closest<HTMLElement>('[data-slot="listbox-item"]') ??
+                null;
+            const value = item?.dataset.value;
+            if (!value) return;
+            event.preventDefault();
+            event.stopPropagation();
+            props.onChoose(value);
+        }
+    }
+
+    return (
+        <div
+            ref={setMenuEl}
+            data-slot="popover-content"
+            data-side={layout().side}
+            role="dialog"
+            onKeyDown={onKeyDown}
+            class={`pointer-events-auto fixed z-50 overflow-hidden rounded-lg border bg-popover p-1 text-popover-foreground shadow-lg/5 outline-none not-dark:bg-clip-padding before:pointer-events-none before:absolute before:inset-0 before:rounded-(--radius-lg) before:shadow-xs dark:before:shadow-xs ${
+                layout().side === "bottom" ? "origin-top" : "origin-bottom"
+            } animate-popover-enter motion-reduce:animate-none`}
+            style={{
+                left: `${layout().left}px`,
+                top: `${layout().top}px`,
+                width: `${layout().width}px`,
+            }}
+        >
+            <ScrollArea class="flex max-h-64 flex-col" scrollFade>
+                <div role="listbox" class="flex flex-col gap-0.5 outline-none">
+                    <For each={props.rows}>
+                        {(row) => (
+                            <button
+                                type="button"
+                                role="option"
+                                aria-selected="false"
+                                data-slot="listbox-item"
+                                data-value={row.value}
+                                data-passkey={row.passkey ? "true" : undefined}
+                                class="flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 text-left outline-none hover:bg-accent hover:text-accent-foreground focus:bg-accent focus:text-accent-foreground"
+                                onClick={() => props.onChoose(row.value)}
+                            >
+                                <Show
+                                    when={row.generate}
+                                    fallback={
+                                        <Favicon
+                                            url={row.faviconUrl ?? null}
+                                            siteUrl={row.siteUrl ?? null}
+                                            name={row.title}
+                                            class="size-7 rounded-md"
+                                        />
+                                    }
+                                >
+                                    <span class="flex size-7 shrink-0 items-center justify-center rounded-md border bg-card">
+                                        <Icon
+                                            icon={WandSparkles}
+                                            class="size-3.5"
+                                        />
+                                    </span>
+                                </Show>
+                                <span class="flex min-w-0 flex-1 flex-col">
+                                    <span class="truncate text-sm font-medium">
+                                        {row.title}
+                                    </span>
+                                    <Show when={row.subtitle}>
+                                        <span class="truncate text-xs text-muted-foreground">
+                                            {row.subtitle}
+                                        </span>
+                                    </Show>
+                                </span>
+                                <Show when={row.passkey}>
+                                    <Icon
+                                        icon={Fingerprint}
+                                        class="size-3.5 shrink-0 text-muted-foreground"
+                                    />
+                                </Show>
+                            </button>
+                        )}
+                    </For>
+                </div>
+            </ScrollArea>
+        </div>
+    );
+}
+
 export function ContentUi(props: ContentUiProps) {
     const menu = props.controller.menu;
 
@@ -148,98 +380,16 @@ export function ContentUi(props: ContentUiProps) {
 
     return (
         <>
-            <Popover
-                open={Boolean(menu())}
-                onOpenChange={(open) => {
-                    if (!open) props.controller.closeMenu();
-                }}
-            >
-                <Show when={menu()}>
-                    {(current) => (
-                        <PopoverContent
-                            anchor={visualFieldAnchor(current().anchor)}
-                            side="bottom"
-                            align="center"
-                            sideOffset={4}
-                            collisionPadding={8}
-                            initialFocus="none"
-                            class="pointer-events-auto relative z-50 w-(--anchor-width) max-w-popover overflow-hidden rounded-lg border bg-popover p-1 text-popover-foreground shadow-lg/5 transition duration-200 outline-none not-dark:bg-clip-padding before:pointer-events-none before:absolute before:inset-0 before:rounded-(--radius-lg) before:shadow-xs data-ending-style:opacity-0 data-starting-style:scale-98 data-starting-style:opacity-0 dark:before:shadow-xs"
-                        >
-                            <ScrollArea
-                                class="flex max-h-64 flex-col"
-                                scrollFade
-                            >
-                                <Listbox
-                                    value={null}
-                                    activation="manual"
-                                    onValueChange={(value) => {
-                                        if (typeof value === "string") {
-                                            props.controller.choose(value);
-                                        }
-                                    }}
-                                    class="flex flex-col gap-0.5 outline-none"
-                                >
-                                    <For each={rows()}>
-                                        {(row) => (
-                                            <ListboxItem
-                                                value={row.value}
-                                                label={row.title}
-                                                data-passkey={
-                                                    row.passkey
-                                                        ? "true"
-                                                        : undefined
-                                                }
-                                                class="flex cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 outline-none hover:bg-accent hover:text-accent-foreground data-highlighted:bg-accent data-highlighted:text-accent-foreground"
-                                            >
-                                                <Show
-                                                    when={row.generate}
-                                                    fallback={
-                                                        <Favicon
-                                                            url={
-                                                                row.faviconUrl ??
-                                                                null
-                                                            }
-                                                            siteUrl={
-                                                                row.siteUrl ??
-                                                                null
-                                                            }
-                                                            name={row.title}
-                                                            class="size-7 rounded-md"
-                                                        />
-                                                    }
-                                                >
-                                                    <span class="flex size-7 shrink-0 items-center justify-center rounded-md border bg-card">
-                                                        <Icon
-                                                            icon={WandSparkles}
-                                                            class="size-3.5"
-                                                        />
-                                                    </span>
-                                                </Show>
-                                                <span class="flex min-w-0 flex-1 flex-col">
-                                                    <span class="truncate text-sm font-medium">
-                                                        {row.title}
-                                                    </span>
-                                                    <Show when={row.subtitle}>
-                                                        <span class="truncate text-xs text-muted-foreground">
-                                                            {row.subtitle}
-                                                        </span>
-                                                    </Show>
-                                                </span>
-                                                <Show when={row.passkey}>
-                                                    <Icon
-                                                        icon={Fingerprint}
-                                                        class="size-3.5 shrink-0 text-muted-foreground"
-                                                    />
-                                                </Show>
-                                            </ListboxItem>
-                                        )}
-                                    </For>
-                                </Listbox>
-                            </ScrollArea>
-                        </PopoverContent>
-                    )}
-                </Show>
-            </Popover>
+            <Show when={menu()}>
+                {(current) => (
+                    <MenuPopup
+                        anchor={current().anchor}
+                        rows={rows()}
+                        onChoose={(value) => props.controller.choose(value)}
+                        onClose={props.controller.closeMenu}
+                    />
+                )}
+            </Show>
 
             <Show when={props.controller.save()}>
                 {(pending) => (
