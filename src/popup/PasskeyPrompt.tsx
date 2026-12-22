@@ -241,11 +241,19 @@ export function PasskeyPrompt(props: { id?: string }) {
                         }
                     >
                         <div class="flex flex-col gap-2">
-                            <h1>
-                                {current().mode === "create"
-                                    ? "Create passkey"
-                                    : "Use passkey"}
-                            </h1>
+                            <div class="flex flex-col gap-0.5">
+                                <h1>
+                                    {current().mode === "create"
+                                        ? "Create passkey"
+                                        : "Use passkey"}
+                                </h1>
+                                <p class="text-xs break-all text-muted-foreground">
+                                    {current().host}
+                                    {current().rpId !== current().host.split(":")[0]
+                                        ? ` (${current().rpId})`
+                                        : ""}
+                                </p>
+                            </div>
 
                             <Show when={current().mode === "create"}>
                                 <div class="flex flex-col gap-1.5">

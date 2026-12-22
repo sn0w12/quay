@@ -301,6 +301,19 @@ describe("WebAuthn helpers", () => {
         );
         expect(isValidRpId("evil.com", "https://example.com")).toBe(false);
         expect(isValidRpId("localhost", "http://localhost:8791")).toBe(true);
+        expect(isValidRpId("com", "https://evil.com")).toBe(false);
+        expect(isValidRpId("co.uk", "https://evil.co.uk")).toBe(false);
+        expect(isValidRpId("workers.dev", "https://evil.workers.dev")).toBe(
+            false
+        );
+        expect(isValidRpId("github.io", "https://evil.github.io")).toBe(false);
+        expect(
+            isValidRpId("evil.github.io", "https://evil.github.io")
+        ).toBe(true);
+        expect(isValidRpId("example.com", "http://example.com")).toBe(false);
+        expect(isValidRpId("example.com", "https://evil-example.com")).toBe(
+            false
+        );
     });
 });
 

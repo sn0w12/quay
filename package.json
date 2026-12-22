@@ -29,7 +29,8 @@
         "hash-wasm": "^4.13.0",
         "lucide": "^1.94.0",
         "solid-js": "2.0.6",
-        "tailwind-merge": "^3.7.3"
+        "tailwind-merge": "^3.7.3",
+        "tldts": "^7.6.10"
     },
     "devDependencies": {
         "@solidjs/testing-library": "1.0.0-rc.2",

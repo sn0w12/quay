@@ -1,3 +1,5 @@
+import { getDomain } from "tldts";
+
 export interface PasskeyRecord {
     credentialId: string;
     keyType: string;
@@ -355,14 +357,40 @@ export function p1363ToDer(signature: Uint8Array): Uint8Array {
 }
 
 export function isValidRpId(rpId: string, origin: string): boolean {
-    let hostname: string;
+    let parsed: URL;
     try {
-        hostname = new URL(origin).hostname.toLowerCase();
+        parsed = new URL(origin);
     } catch {
         return false;
     }
+    const hostname = parsed.hostname.toLowerCase();
     const rp = rpId.toLowerCase();
-    if (!rp || rp === "localhost") return hostname === rp;
-    if (/^[0-9.]+$/.test(hostname)) return hostname === rp;
-    return hostname === rp || hostname.endsWith(`.${rp}`);
+    if (
+        parsed.protocol !== "https:" &&
+        !(
+            parsed.protocol === "http:" &&
+            (hostname === "localhost" ||
+                hostname === "127.0.0.1" ||
+                hostname === "[::1]")
+        )
+    ) {
+        return false;
+    }
+    if (hostname === "localhost") return rp === "localhost";
+    if (/^[0-9.]+$/.test(hostname) || hostname.startsWith("[")) {
+        return hostname === rp;
+    }
+    if (
+        !rp ||
+        rp === "localhost" ||
+        rp.includes("/") ||
+        rp.includes(":") ||
+        rp.startsWith(".") ||
+        rp.endsWith(".")
+    ) {
+        return false;
+    }
+    if (hostname !== rp && !hostname.endsWith(`.${rp}`)) return false;
+    const domain = getDomain(rp, { allowPrivateDomains: true });
+    return Boolean(domain) && domain === rp;
 }

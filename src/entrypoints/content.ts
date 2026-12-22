@@ -1,6 +1,7 @@
 import { browser } from "wxt/browser";
 import { defineContentScript } from "wxt/utils/define-content-script";
 
+import { invokeFillBest } from "@/content/fillBridge";
 import { detectField } from "@/lib/fields";
 
 export default defineContentScript({
@@ -8,9 +9,18 @@ export default defineContentScript({
     allFrames: true,
     runAt: "document_start",
     main() {
-        const flags = globalThis as Record<string, unknown>;
-        if (flags.__vwDetectorInstalled) return;
-        flags.__vwDetectorInstalled = true;
+        if (
+            Object.prototype.hasOwnProperty.call(
+                globalThis,
+                "__vwDetectorInstalled"
+            )
+        ) {
+            return;
+        }
+        Object.defineProperty(globalThis, "__vwDetectorInstalled", {
+            value: true,
+            configurable: false,
+        });
 
         let installed = false;
         let injecting: Promise<boolean> | null = null;
@@ -35,6 +45,7 @@ export default defineContentScript({
         document.addEventListener(
             "focusin",
             (event) => {
+                if (!event.isTrusted) return;
                 if (installed) return;
                 const target = event.composedPath()[0];
                 if (!(target instanceof HTMLInputElement)) return;
@@ -47,6 +58,7 @@ export default defineContentScript({
         document.addEventListener(
             "click",
             (event) => {
+                if (!event.isTrusted) return;
                 if (installed) return;
                 const target = event.composedPath()[0];
                 if (!(target instanceof HTMLInputElement)) return;
@@ -57,12 +69,14 @@ export default defineContentScript({
         );
 
         browser.runtime.onMessage.addListener(
-            (message: { type?: string } | undefined) => {
+            (
+                message: { type?: string } | undefined,
+                sender: { id?: string }
+            ) => {
+                if (sender.id !== browser.runtime.id) return;
                 if (message?.type !== "content.fillBest") return;
                 void ensureUi().then((ok) => {
-                    if (ok) {
-                        window.dispatchEvent(new CustomEvent("vw:fill-best"));
-                    }
+                    if (ok) invokeFillBest();
                 });
             }
         );

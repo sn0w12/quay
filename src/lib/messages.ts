@@ -52,8 +52,12 @@ export type VaultRequest =
     | { type: "vault.deletePasskey"; id: string; credentialId: string }
     | {
           type: "vault.matches";
-          url: string;
           kind: "login" | "identity" | "card";
+      }
+    | {
+          type: "vault.reveal";
+          kind: "login" | "identity" | "card";
+          id: string;
       }
     | { type: "vault.settings"; lockTimeoutMinutes: number };
 

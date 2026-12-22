@@ -1,8 +1,6 @@
 import { Fingerprint, WandSparkles } from "lucide";
 import { For, Show, createEffect, createMemo, createSignal } from "solid-js";
 
-import { cardSummary } from "@/lib/cards";
-import { faviconUrlForUri } from "@/lib/matching";
 import type { CardMatch, IdentityMatch, LoginMatch } from "@/lib/types";
 import { Icon } from "@/ui/components/icon";
 import { ScrollArea } from "@/ui/components/scroll-area";
@@ -15,7 +13,6 @@ interface MenuRow {
     value: string;
     title: string;
     subtitle: string;
-    faviconUrl?: string | null;
     siteUrl?: string | null;
     generate?: boolean;
     passkey?: boolean;
@@ -205,8 +202,11 @@ function MenuPopup(props: MenuPopupProps) {
             const update = () => setLayout(computeMenuLayout(anchor, el));
             update();
             const frame = requestAnimationFrame(update);
+            const root = el.getRootNode();
+            const shadowHost = root instanceof ShadowRoot ? root.host : null;
             const onPointerDown = (event: PointerEvent) => {
                 const target = event.composedPath()[0] ?? event.target;
+                if (target === shadowHost) return;
                 if (
                     target instanceof Node &&
                     (el.contains(target) || props.anchor.contains(target))
@@ -243,6 +243,7 @@ function MenuPopup(props: MenuPopupProps) {
     );
 
     function onKeyDown(event: KeyboardEvent) {
+        if (!event.isTrusted) return;
         const el = menuEl();
         if (!el) return;
         if (event.key === "Escape") {
@@ -307,9 +308,9 @@ function MenuPopup(props: MenuPopupProps) {
                                     when={row.generate}
                                     fallback={
                                         <Favicon
-                                            url={row.faviconUrl ?? null}
                                             siteUrl={row.siteUrl ?? null}
                                             name={row.title}
+                                            inline
                                             class="size-7 rounded-md"
                                         />
                                     }
@@ -367,7 +368,6 @@ export function ContentUi(props: ContentUiProps) {
                 value: `passkey:${passkey.requestId}:${passkey.credentialId}:${passkey.cipherId}`,
                 title: passkey.name || passkey.rpName || "Passkey",
                 subtitle: passkey.userName || passkey.rpName,
-                faviconUrl: passkey.uri ? faviconUrlForUri(passkey.uri) : null,
                 siteUrl: passkey.uri,
                 passkey: true,
             })
@@ -379,7 +379,6 @@ export function ContentUi(props: ContentUiProps) {
                     value: match.id,
                     title: match.name,
                     subtitle: match.username,
-                    faviconUrl: match.faviconUrl ?? null,
                     siteUrl: match.siteUrl ?? null,
                 })),
             ];
@@ -390,7 +389,7 @@ export function ContentUi(props: ContentUiProps) {
                 ...(current.matches as CardMatch[]).map((match) => ({
                     value: match.id,
                     title: match.name,
-                    subtitle: cardSummary(match.card),
+                    subtitle: match.summary,
                 })),
             ];
         }
@@ -399,7 +398,7 @@ export function ContentUi(props: ContentUiProps) {
             ...(current.matches as IdentityMatch[]).map((match) => ({
                 value: match.id,
                 title: match.name,
-                subtitle: match.identity.email,
+                subtitle: match.email,
             })),
         ];
     });

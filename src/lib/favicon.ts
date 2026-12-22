@@ -14,6 +14,8 @@ export function defaultFaviconUrl(siteUrl: string): string | null {
 
 const pending = new Map<string, Promise<string | null>>();
 const resolved = new Map<string, string | null>();
+const inlineResolved = new Map<string, string | null>();
+const inlinePending = new Map<string, Promise<string | null>>();
 
 function originOf(siteUrl: string): string | null {
     try {
@@ -58,5 +60,35 @@ export function resolveFaviconUrl(siteUrl: string): Promise<string | null> {
         return iconUrl;
     })();
     pending.set(origin, request);
+    return request;
+}
+
+export function resolveFaviconDataUrl(
+    siteUrl: string
+): Promise<string | null> {
+    const origin = originOf(siteUrl);
+    if (!origin) return Promise.resolve(null);
+    if (inlineResolved.has(origin)) {
+        return Promise.resolve(inlineResolved.get(origin) ?? null);
+    }
+    const cached = inlinePending.get(origin);
+    if (cached) return cached;
+    const request = (async () => {
+        let dataUrl: string | null = null;
+        try {
+            const response = (await browser.runtime.sendMessage({
+                type: "favicon.inline",
+                siteUrl,
+            })) as { ok?: boolean; data?: string | null } | undefined;
+            if (response?.ok && typeof response.data === "string") {
+                dataUrl = response.data;
+            }
+        } catch {
+            dataUrl = null;
+        }
+        inlineResolved.set(origin, dataUrl);
+        return dataUrl;
+    })();
+    inlinePending.set(origin, request);
     return request;
 }

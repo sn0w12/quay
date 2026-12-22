@@ -12,6 +12,7 @@ import {
     refreshToken,
     updateCipher,
 } from "@/lib/api";
+import { cardSummary } from "@/lib/cards";
 import {
     decryptCiphers,
     decryptFolders,
@@ -29,12 +30,7 @@ import {
     type Bytes,
     type SymmetricKey,
 } from "@/lib/crypto";
-import {
-    bestUriScore,
-    faviconUrlForUri,
-    hostOfUrl,
-    matchScore,
-} from "@/lib/matching";
+import { bestUriScore, hostOfUrl, matchScore } from "@/lib/matching";
 import type { VaultRequest, VaultResponse, VaultStatus } from "@/lib/messages";
 import {
     CipherType,
@@ -43,6 +39,7 @@ import {
     type IdentityMatch,
     type ItemInput,
     type LoginMatch,
+    type RevealedSecret,
     type SyncResponse,
     type VaultItem,
     type VaultSnapshot,
@@ -689,8 +686,6 @@ function loginMatches(url: string): LoginMatch[] {
             id: item.id,
             name: item.name,
             username: item.login?.username ?? "",
-            password: item.login?.password ?? "",
-            faviconUrl: bestUri ? faviconUrlForUri(bestUri) : null,
             siteUrl: bestUri,
         };
     });
@@ -710,7 +705,7 @@ function identityMatches(): IdentityMatch[] {
         .map((item) => ({
             id: item.id,
             name: item.name,
-            identity: item.identity,
+            email: item.identity?.email ?? "",
         }));
 }
 
@@ -728,7 +723,7 @@ function cardMatches(): CardMatch[] {
         .map((item) => ({
             id: item.id,
             name: item.name,
-            card: item.card,
+            summary: item.card ? cardSummary(item.card) : "",
         }));
 }
 
@@ -817,11 +812,12 @@ async function handleVaultList(): Promise<
 }
 
 async function handleSaveGenerated(
-    request: Extract<VaultRequest, { type: "vault.saveGenerated" }>
+    request: Extract<VaultRequest, { type: "vault.saveGenerated" }>,
+    senderUrl: string | undefined
 ): Promise<VaultSnapshot & { syncError?: string | null }> {
-    const host = hostOfUrl(request.uri);
+    const uri = senderUrl ?? request.uri;
+    const host = hostOfUrl(uri);
     const name = host ? host.replace(/^www\./, "") : "New login";
-    const uri = request.uri;
     return saveItem({
         type: CipherType.Login,
         name,
@@ -834,9 +830,11 @@ async function handleSaveGenerated(
 }
 
 async function handleUpdatePassword(
-    request: Extract<VaultRequest, { type: "vault.updatePassword" }>
+    request: Extract<VaultRequest, { type: "vault.updatePassword" }>,
+    senderUrl: string | undefined
 ): Promise<VaultSnapshot & { syncError?: string | null }> {
     const current = requireSession();
+    const host = hostOfUrl(senderUrl ?? "");
     const item = current.session.items.find(
         (entry) => entry.id === request.id
     );
@@ -844,6 +842,12 @@ async function handleUpdatePassword(
         throw new VaultError(
             "not-found",
             "That login is no longer in your vault"
+        );
+    }
+    if (!host || bestUriScore(item.login.uris, host) < 2) {
+        throw new VaultError(
+            "not-found",
+            "That login does not match this site"
         );
     }
     return saveItem({
@@ -863,13 +867,54 @@ async function handleUpdatePassword(
 }
 
 async function handleVaultMatches(
-    request: Extract<VaultRequest, { type: "vault.matches" }>
+    request: Extract<VaultRequest, { type: "vault.matches" }>,
+    senderUrl: string | undefined
 ): Promise<LoginMatch[] | IdentityMatch[] | CardMatch[]> {
     if (!session) return [];
-    await touch();
-    if (request.kind === "login") return loginMatches(request.url);
+    if (request.kind === "login") return loginMatches(senderUrl ?? "");
     if (request.kind === "card") return cardMatches();
     return identityMatches();
+}
+
+async function handleVaultReveal(
+    request: Extract<VaultRequest, { type: "vault.reveal" }>,
+    senderUrl: string | undefined
+): Promise<RevealedSecret> {
+    const current = requireSession();
+    await touch();
+    const item = current.session.items.find((entry) => entry.id === request.id);
+    if (!item) {
+        throw new VaultError("not-found", "That item is no longer in your vault");
+    }
+    if (request.kind === "login") {
+        const host = hostOfUrl(senderUrl ?? "");
+        if (
+            !item.login ||
+            item.type !== CipherType.Login ||
+            !host ||
+            bestUriScore(item.login.uris, host) <= 0
+        ) {
+            throw new VaultError(
+                "not-found",
+                "That login does not match this site"
+            );
+        }
+        return {
+            kind: "login",
+            username: item.login.username,
+            password: item.login.password,
+        };
+    }
+    if (request.kind === "card") {
+        if (item.type !== CipherType.Card || !item.card) {
+            throw new VaultError("not-found", "That card is unavailable");
+        }
+        return { kind: "card", card: item.card };
+    }
+    if (item.type !== CipherType.Identity || !item.identity) {
+        throw new VaultError("not-found", "That identity is unavailable");
+    }
+    return { kind: "identity", identity: item.identity };
 }
 
 async function handleVaultSettings(
@@ -890,7 +935,8 @@ async function handleVaultSettings(
 }
 
 async function dispatchVaultRequest(
-    request: VaultRequest
+    request: VaultRequest,
+    senderUrl: string | undefined
 ): Promise<VaultResponse> {
     switch (request.type) {
         case "vault.status":
@@ -920,16 +966,30 @@ async function dispatchVaultRequest(
         case "vault.deleteItem":
             return { ok: true, data: await deleteItem(request.id) };
         case "vault.saveGenerated":
-            return { ok: true, data: await handleSaveGenerated(request) };
+            return {
+                ok: true,
+                data: await handleSaveGenerated(request, senderUrl),
+            };
         case "vault.updatePassword":
-            return { ok: true, data: await handleUpdatePassword(request) };
+            return {
+                ok: true,
+                data: await handleUpdatePassword(request, senderUrl),
+            };
         case "vault.deletePasskey":
             return {
                 ok: true,
                 data: await deletePasskey(request.id, request.credentialId),
             };
         case "vault.matches":
-            return { ok: true, data: await handleVaultMatches(request) };
+            return {
+                ok: true,
+                data: await handleVaultMatches(request, senderUrl),
+            };
+        case "vault.reveal":
+            return {
+                ok: true,
+                data: await handleVaultReveal(request, senderUrl),
+            };
         case "vault.settings":
             return {
                 ok: true,
@@ -964,11 +1024,12 @@ function vaultErrorResponse(error: unknown): VaultResponse {
 }
 
 export async function handleVaultRequest(
-    request: VaultRequest
+    request: VaultRequest,
+    senderUrl?: string
 ): Promise<VaultResponse> {
     try {
         await load();
-        return await dispatchVaultRequest(request);
+        return await dispatchVaultRequest(request, senderUrl);
     } catch (error) {
         return vaultErrorResponse(error);
     }
@@ -1531,6 +1592,17 @@ function registerConditionalRequest(
         );
     }
     const requestId = context.requestId ?? crypto.randomUUID();
+    const existing = conditionalRequests.get(requestId);
+    if (
+        existing &&
+        (existing.tabId !== context.tabId ||
+            existing.frameId !== context.frameId ||
+            existing.origin !== origin)
+    ) {
+        return Promise.reject(
+            passkeyError("NotAllowedError", "That passkey request is in use")
+        );
+    }
     return new Promise((resolve, reject) => {
         const onAbort = () => {
             takeConditionalRequest(requestId)?.reject(
@@ -1566,6 +1638,7 @@ export async function listConditionalPasskeys(context: {
     for (const entry of conditionalRequests.values()) {
         if (entry.tabId !== context.tabId) continue;
         if (entry.frameId !== context.frameId) continue;
+        if (entry.origin !== context.origin) continue;
         if (!isValidRpId(entry.rpId, context.origin)) continue;
         for (const match of findPasskeyMatches(
             entry.rpId,
@@ -1588,13 +1661,25 @@ export async function listConditionalPasskeys(context: {
 export async function chooseConditionalPasskey(
     requestId: string,
     credentialId: string,
-    cipherId: string
+    cipherId: string,
+    context: { tabId?: number; frameId?: number; origin: string }
 ): Promise<void> {
     await load();
     pruneConditionalRequests();
     const entry = conditionalRequests.get(requestId);
     if (!entry) {
         throw passkeyError("NotAllowedError", "This passkey request expired");
+    }
+    if (
+        entry.tabId !== context.tabId ||
+        entry.frameId !== context.frameId ||
+        entry.origin !== context.origin ||
+        !isValidRpId(entry.rpId, context.origin)
+    ) {
+        throw passkeyError(
+            "NotAllowedError",
+            "This passkey request is not available here"
+        );
     }
     try {
         requireSession();

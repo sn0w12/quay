@@ -1,52 +1,4 @@
-const TWO_LEVEL_SUFFIXES = new Set([
-    "co.uk",
-    "org.uk",
-    "ac.uk",
-    "gov.uk",
-    "me.uk",
-    "com.au",
-    "net.au",
-    "org.au",
-    "edu.au",
-    "gov.au",
-    "co.nz",
-    "net.nz",
-    "org.nz",
-    "co.jp",
-    "ne.jp",
-    "or.jp",
-    "ac.jp",
-    "go.jp",
-    "com.br",
-    "net.br",
-    "org.br",
-    "co.in",
-    "net.in",
-    "org.in",
-    "com.mx",
-    "com.ar",
-    "com.tr",
-    "com.cn",
-    "com.sg",
-    "com.hk",
-    "com.tw",
-    "com.my",
-    "co.za",
-    "co.kr",
-    "co.il",
-    "co.id",
-    "co.th",
-    "co.ve",
-    "com.co",
-    "com.pe",
-    "com.ua",
-    "github.io",
-    "gitlab.io",
-    "pages.dev",
-    "vercel.app",
-    "netlify.app",
-    "herokuapp.com",
-]);
+import { getDomain } from "tldts";
 
 export function normalizeHost(host: string): string {
     return host
@@ -64,19 +16,24 @@ function hostnameOf(host: string): string {
     return colon === -1 ? host : host.slice(0, colon);
 }
 
+function portOf(host: string): string {
+    const normalized = normalizeHost(host);
+    if (normalized.startsWith("[")) {
+        const end = normalized.indexOf("]");
+        return end === -1 ? "" : normalized.slice(end + 1);
+    }
+    const colon = normalized.indexOf(":");
+    return colon === -1 ? "" : normalized.slice(colon);
+}
+
 export function registrableDomain(host: string): string {
     const hostname = hostnameOf(normalizeHost(host));
     if (!hostname) return "";
     if (hostname.startsWith("[") || /^\d+\.\d+\.\d+\.\d+$/.test(hostname)) {
         return hostname;
     }
-    const labels = hostname.split(".");
-    if (labels.length <= 2) return hostname;
-    const lastTwo = labels.slice(-2).join(".");
-    if (TWO_LEVEL_SUFFIXES.has(lastTwo) && labels.length >= 3) {
-        return labels.slice(-3).join(".");
-    }
-    return lastTwo;
+    if (hostname === "localhost") return hostname;
+    return getDomain(hostname, { allowPrivateDomains: true }) ?? "";
 }
 
 export function parseUriHost(uri: string): string | null {
@@ -123,10 +80,21 @@ export function matchScore(itemUri: string, pageHost: string): number {
     if (!page) return 0;
     if (itemHost === page) return 3;
     if (stripWww(itemHost) === stripWww(page)) return 2;
-    if (page.endsWith(`.${itemHost}`)) return 2;
+    if (
+        page.endsWith(`.${itemHost}`) &&
+        registrableDomain(itemHost).length > 0
+    ) {
+        return 2;
+    }
     const itemDomain = registrableDomain(itemHost);
     const pageDomain = registrableDomain(page);
-    if (itemDomain && itemDomain === pageDomain) return 1;
+    if (
+        itemDomain &&
+        itemDomain === pageDomain &&
+        portOf(itemHost) === portOf(page)
+    ) {
+        return 1;
+    }
     return 0;
 }
 

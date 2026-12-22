@@ -77,22 +77,25 @@ export interface LoginMatch {
     id: string;
     name: string;
     username: string;
-    password: string;
-    faviconUrl?: string | null;
     siteUrl?: string | null;
 }
 
 export interface IdentityMatch {
     id: string;
     name: string;
-    identity: IdentityData;
+    email: string;
 }
 
 export interface CardMatch {
     id: string;
     name: string;
-    card: CardData;
+    summary: string;
 }
+
+export type RevealedSecret =
+    | { kind: "login"; username: string; password: string }
+    | { kind: "card"; card: CardData }
+    | { kind: "identity"; identity: IdentityData };
 
 export interface VaultSnapshot {
     items: VaultItem[];

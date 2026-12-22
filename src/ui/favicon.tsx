@@ -3,6 +3,7 @@ import { Show, createSignal } from "solid-js";
 import {
     cachedFaviconUrl,
     defaultFaviconUrl,
+    resolveFaviconDataUrl,
     resolveFaviconUrl,
 } from "@/lib/favicon";
 
@@ -10,6 +11,7 @@ interface FaviconProps {
     url?: string | null;
     siteUrl?: string | null;
     name: string;
+    inline?: boolean;
     class?: string;
 }
 
@@ -17,9 +19,13 @@ const loadedFavicons = new Set<string>();
 
 export function Favicon(props: FaviconProps) {
     const siteUrl = props.siteUrl ?? null;
-    const fallback = siteUrl ? defaultFaviconUrl(siteUrl) : null;
-    const cached = siteUrl ? cachedFaviconUrl(siteUrl) : undefined;
-    const initialSrc = (cached || null) ?? props.url ?? fallback;
+    const inline = Boolean(props.inline);
+    const fallback = !inline && siteUrl ? defaultFaviconUrl(siteUrl) : null;
+    const cached =
+        !inline && siteUrl ? cachedFaviconUrl(siteUrl) : undefined;
+    const initialSrc = inline
+        ? null
+        : ((cached || null) ?? props.url ?? fallback);
     const [src, setSrc] = createSignal<string | null>(initialSrc);
     const [loaded, setLoaded] = createSignal(
         Boolean(initialSrc && loadedFavicons.has(initialSrc))
@@ -27,7 +33,14 @@ export function Favicon(props: FaviconProps) {
     const [failed, setFailed] = createSignal(false);
     const initial = () => (props.name.trim().charAt(0) || "?").toUpperCase();
 
-    if (siteUrl && cached === undefined) {
+    if (inline && siteUrl) {
+        void resolveFaviconDataUrl(siteUrl).then((resolved) => {
+            if (!resolved) return;
+            setLoaded(loadedFavicons.has(resolved));
+            setFailed(false);
+            setSrc(resolved);
+        });
+    } else if (siteUrl && cached === undefined) {
         void resolveFaviconUrl(siteUrl).then((resolved) => {
             if (!resolved || resolved === src()) return;
             setLoaded(loadedFavicons.has(resolved));

@@ -8,7 +8,10 @@ import {
     decideBasicAuth,
     getPendingBasicAuth,
 } from "@/background/basicAuthApproval";
-import { resolveFaviconUrl } from "@/background/favicons";
+import {
+    resolveFaviconDataUrl,
+    resolveFaviconUrl,
+} from "@/background/favicons";
 import { handleGeneratorMessage } from "@/background/generatorHistory";
 import {
     activePendingPasskey,
@@ -30,9 +33,45 @@ import {
     type PasskeyRequestContext,
 } from "@/background/vault";
 
-const passkeyRequests = new Map<string, AbortController>();
+interface TrackedPasskeyRequest {
+    controller: AbortController;
+    tabId?: number;
+    frameId: number;
+    origin: string;
+}
+
+const passkeyRequests = new Map<string, TrackedPasskeyRequest>();
 const basicAuthAttempts = new Map<string, { count: number; at: number }>();
 const BASIC_AUTH_RETRY_WINDOW_MS = 60_000;
+const CONTENT_VAULT_TYPES = new Set([
+    "vault.matches",
+    "vault.reveal",
+    "vault.saveGenerated",
+    "vault.updatePassword",
+]);
+
+type SenderTrust = "ui" | "content" | "invalid";
+
+function senderTrust(sender: RuntimeSender): SenderTrust {
+    if (sender.id !== browser.runtime.id) return "invalid";
+    if ((sender.url ?? "").startsWith(browser.runtime.getURL("/"))) {
+        return "ui";
+    }
+    if (sender.tab?.id !== undefined) return "content";
+    return "invalid";
+}
+
+function unauthorized(sendResponse: SendResponse): false {
+    sendResponse({ ok: false, error: "Unauthorized sender" });
+    return false;
+}
+
+function passkeyRequestKey(
+    requestId: string,
+    sender: RuntimeSender
+): string {
+    return `${sender.tab?.id ?? "ui"}:${sender.frameId ?? 0}:${requestId}`;
+}
 
 function allowBasicAuthAttempt(requestId: string | undefined): boolean {
     if (!requestId) return true;
@@ -103,6 +142,7 @@ interface RuntimeMessage {
 }
 
 interface RuntimeSender {
+    id?: string;
     url?: string;
     frameId?: number;
     tab?: { id?: number };
@@ -112,8 +152,17 @@ type SendResponse = (response: unknown) => void;
 
 function handleBasicAuthMessage(
     message: RuntimeMessage,
+    trust: SenderTrust,
     sendResponse: SendResponse
 ): boolean | undefined {
+    if (
+        message.type !== "basicAuth.pending" &&
+        message.type !== "basicAuth.active" &&
+        message.type !== "basicAuth.decide"
+    ) {
+        return undefined;
+    }
+    if (trust !== "ui") return unauthorized(sendResponse);
     if (message.type === "basicAuth.pending") {
         sendResponse({
             ok: true,
@@ -125,24 +174,43 @@ function handleBasicAuthMessage(
         sendResponse({ ok: true, data: activePendingBasicAuth() });
         return false;
     }
-    if (message.type === "basicAuth.decide") {
-        decideBasicAuth(String(message.id ?? ""), {
-            approved: Boolean(message.approved),
-            cipherId:
-                typeof message.cipherId === "string"
-                    ? message.cipherId
-                    : undefined,
-        });
-        sendResponse({ ok: true });
-        return false;
-    }
-    return undefined;
+    decideBasicAuth(String(message.id ?? ""), {
+        approved: Boolean(message.approved),
+        cipherId:
+            typeof message.cipherId === "string"
+                ? message.cipherId
+                : undefined,
+    });
+    sendResponse({ ok: true });
+    return false;
 }
 
 function handlePasskeyApprovalMessage(
     message: RuntimeMessage,
+    sender: RuntimeSender,
+    trust: SenderTrust,
     sendResponse: SendResponse
 ): boolean | undefined {
+    if (message.type === "passkey.cancel") {
+        if (trust !== "content" && trust !== "ui") {
+            return unauthorized(sendResponse);
+        }
+        passkeyRequests
+            .get(passkeyRequestKey(String(message.requestId ?? ""), sender))
+            ?.controller.abort();
+        sendResponse({ ok: true });
+        return false;
+    }
+    if (
+        message.type !== "passkey.pending" &&
+        message.type !== "passkey.active" &&
+        message.type !== "passkey.decide" &&
+        message.type !== "passkey.unlock" &&
+        message.type !== "passkey.search"
+    ) {
+        return undefined;
+    }
+    if (trust !== "ui") return unauthorized(sendResponse);
     if (message.type === "passkey.pending") {
         sendResponse({
             ok: true,
@@ -192,28 +260,28 @@ function handlePasskeyApprovalMessage(
         );
         return true;
     }
-    if (message.type === "passkey.search") {
-        searchPasskeyChoices(String(message.query ?? "")).then(
-            (data) => sendResponse({ ok: true, data }),
-            () => sendResponse({ ok: false, data: [] })
-        );
-        return true;
-    }
-    if (message.type === "passkey.cancel") {
-        passkeyRequests.get(String(message.requestId ?? ""))?.abort();
-        sendResponse({ ok: true });
-        return false;
-    }
-    return undefined;
+    searchPasskeyChoices(String(message.query ?? "")).then(
+        (data) => sendResponse({ ok: true, data }),
+        () => sendResponse({ ok: false, data: [] })
+    );
+    return true;
 }
 
 function handlePasskeyConditionalMessage(
     message: RuntimeMessage,
     sender: RuntimeSender,
+    trust: SenderTrust,
     sendResponse: SendResponse
 ): boolean | undefined {
+    if (
+        message.type !== "passkey.conditionalList" &&
+        message.type !== "passkey.conditionalChoose"
+    ) {
+        return undefined;
+    }
+    if (trust !== "content") return unauthorized(sendResponse);
+    const origin = senderOrigin(sender.url);
     if (message.type === "passkey.conditionalList") {
-        const origin = senderOrigin(sender.url);
         if (!origin || sender.tab?.id === undefined) {
             sendResponse({ ok: true, data: [] });
             return false;
@@ -228,35 +296,43 @@ function handlePasskeyConditionalMessage(
         );
         return true;
     }
-    if (message.type === "passkey.conditionalChoose") {
-        chooseConditionalPasskey(
-            String(message.requestId ?? ""),
-            String(message.credentialId ?? ""),
-            String(message.cipherId ?? "")
-        ).then(
-            () => sendResponse({ ok: true }),
-            (error: unknown) =>
-                sendResponse({
-                    ok: false,
-                    error:
-                        error instanceof Error
-                            ? error.message
-                            : String(error),
-                })
-        );
-        return true;
+    if (!origin || sender.tab?.id === undefined) {
+        sendResponse({
+            ok: false,
+            error: "This passkey request is not available here",
+        });
+        return false;
     }
-    return undefined;
+    chooseConditionalPasskey(
+        String(message.requestId ?? ""),
+        String(message.credentialId ?? ""),
+        String(message.cipherId ?? ""),
+        {
+            tabId: sender.tab.id,
+            frameId: sender.frameId ?? 0,
+            origin,
+        }
+    ).then(
+        () => sendResponse({ ok: true }),
+        (error: unknown) =>
+            sendResponse({
+                ok: false,
+                error: error instanceof Error ? error.message : String(error),
+            })
+    );
+    return true;
 }
 
 function handlePasskeyOperationMessage(
     message: RuntimeMessage,
     sender: RuntimeSender,
+    trust: SenderTrust,
     sendResponse: SendResponse
 ): boolean | undefined {
     if (message.type !== "passkey.create" && message.type !== "passkey.get") {
         return undefined;
     }
+    if (trust !== "content") return unauthorized(sendResponse);
     const origin = senderOrigin(sender.url);
     if (!origin) {
         sendResponse({
@@ -269,9 +345,15 @@ function handlePasskeyOperationMessage(
         typeof message.requestId === "string" && message.requestId
             ? message.requestId
             : crypto.randomUUID();
-    passkeyRequests.get(requestId)?.abort();
+    const key = passkeyRequestKey(requestId, sender);
+    passkeyRequests.get(key)?.controller.abort();
     const controller = new AbortController();
-    passkeyRequests.set(requestId, controller);
+    passkeyRequests.set(key, {
+        controller,
+        tabId: sender.tab?.id,
+        frameId: sender.frameId ?? 0,
+        origin,
+    });
     const context: PasskeyRequestContext = {
         requestId,
         signal: controller.signal,
@@ -298,8 +380,8 @@ function handlePasskeyOperationMessage(
                 },
             })
     ).finally(() => {
-        if (passkeyRequests.get(requestId) === controller) {
-            passkeyRequests.delete(requestId);
+        if (passkeyRequests.get(key)?.controller === controller) {
+            passkeyRequests.delete(key);
         }
     });
     return true;
@@ -308,15 +390,27 @@ function handlePasskeyOperationMessage(
 function handleContentMessage(
     message: RuntimeMessage,
     sender: RuntimeSender,
+    trust: SenderTrust,
     sendResponse: SendResponse
 ): boolean | undefined {
     if (message.type === "favicon.resolve") {
+        if (trust !== "ui") return unauthorized(sendResponse);
         resolveFaviconUrl(String(message.siteUrl ?? ""))
             .then((url) => sendResponse({ ok: true, data: url }))
             .catch(() => sendResponse({ ok: true, data: null }));
         return true;
     }
+    if (message.type === "favicon.inline") {
+        if (trust !== "ui" && trust !== "content") {
+            return unauthorized(sendResponse);
+        }
+        resolveFaviconDataUrl(String(message.siteUrl ?? ""))
+            .then((url) => sendResponse({ ok: true, data: url }))
+            .catch(() => sendResponse({ ok: true, data: null }));
+        return true;
+    }
     if (message.type === "content.ensureDetector") {
+        if (trust !== "ui") return unauthorized(sendResponse);
         browser.tabs
             .query({ active: true, lastFocusedWindow: true })
             .then((tabs) => {
@@ -338,6 +432,7 @@ function handleContentMessage(
         return true;
     }
     if (message.type === "content.ensureUi") {
+        if (trust !== "content") return unauthorized(sendResponse);
         const tabId = sender.tab?.id;
         const frameId = sender.frameId ?? 0;
         if (tabId === undefined) {
@@ -369,30 +464,50 @@ function dispatchMessage(
     sender: RuntimeSender,
     sendResponse: SendResponse
 ): boolean {
-    const basicAuth = handleBasicAuthMessage(message, sendResponse);
+    const trust = senderTrust(sender);
+    if (trust === "invalid") return false;
+    const basicAuth = handleBasicAuthMessage(message, trust, sendResponse);
     if (basicAuth !== undefined) return basicAuth;
-    const passkeyApproval = handlePasskeyApprovalMessage(message, sendResponse);
+    const passkeyApproval = handlePasskeyApprovalMessage(
+        message,
+        sender,
+        trust,
+        sendResponse
+    );
     if (passkeyApproval !== undefined) return passkeyApproval;
     const passkeyConditional = handlePasskeyConditionalMessage(
         message,
         sender,
+        trust,
         sendResponse
     );
     if (passkeyConditional !== undefined) return passkeyConditional;
     const passkeyOperation = handlePasskeyOperationMessage(
         message,
         sender,
+        trust,
         sendResponse
     );
     if (passkeyOperation !== undefined) return passkeyOperation;
-    const content = handleContentMessage(message, sender, sendResponse);
+    const content = handleContentMessage(message, sender, trust, sendResponse);
     if (content !== undefined) return content;
+    if (
+        (message.type === "generator.history.list" ||
+            message.type === "generator.history.clear") &&
+        trust !== "ui"
+    ) {
+        return unauthorized(sendResponse);
+    }
     const generator = handleGeneratorMessage(message, sendResponse);
     if (generator !== undefined) return generator;
     if (!message.type || !message.type.startsWith("vault.")) {
         return false;
     }
-    handleVaultRequest(message as unknown as VaultRequest).then(
+    if (trust === "content" && !CONTENT_VAULT_TYPES.has(message.type)) {
+        sendResponse({ ok: false, error: "Unauthorized sender" });
+        return false;
+    }
+    handleVaultRequest(message as unknown as VaultRequest, sender.url).then(
         sendResponse,
         (error: unknown) => {
             sendResponse({

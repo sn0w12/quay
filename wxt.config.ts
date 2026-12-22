@@ -43,15 +43,6 @@ export default defineConfig({
                       },
                   }
                 : {}),
-            web_accessible_resources: [
-                {
-                    resources: [
-                        "inter-latin.woff2",
-                        "instrument-serif-latin-400-normal.woff2",
-                    ],
-                    matches: ["<all_urls>"],
-                },
-            ],
         };
     },
     vite: () => ({

@@ -18,8 +18,14 @@ import {
     recordGeneratorPassword,
 } from "@/lib/generatorStore";
 import { sendVaultRequest } from "@/lib/messages";
-import type { CardMatch, IdentityMatch, LoginMatch } from "@/lib/types";
+import type {
+    CardMatch,
+    IdentityMatch,
+    LoginMatch,
+    RevealedSecret,
+} from "@/lib/types";
 
+import { setFillBestHandler } from "./fillBridge";
 import type {
     MenuState,
     PasskeyMenuMatch,
@@ -49,28 +55,21 @@ function isOurNode(node: EventTarget | null): boolean {
     return node === shadowRoot.host || shadowRoot.contains(node);
 }
 
-function replaceFontUrl(
-    css: string,
-    path: string,
-    replacement: string
-): string {
-    const target = `url("${replacement}")`;
-    return css
-        .replaceAll(`url("${path}")`, target)
-        .replaceAll(`url('${path}')`, target)
-        .replaceAll(`url(${path})`, target);
-}
-
 export function installUi(): void {
-    const scope = globalThis as Record<string, unknown>;
-    if (scope[INSTALLED_MARKER]) return;
-    scope[INSTALLED_MARKER] = true;
+    if (Object.prototype.hasOwnProperty.call(globalThis, INSTALLED_MARKER)) {
+        return;
+    }
+    Object.defineProperty(globalThis, INSTALLED_MARKER, {
+        value: true,
+        configurable: false,
+    });
 
     const [menu, setMenu] = createSignal<MenuState | null>(null);
     const [save, setSave] = createSignal<SaveState | null>(null);
     let keyAnchor: HTMLInputElement | null = null;
 
     function onAnchorKeyDown(event: KeyboardEvent) {
+        if (!event.isTrusted) return;
         if (!menu() || !shadowRoot) return;
         if (event.key === "Escape") {
             event.preventDefault();
@@ -148,23 +147,44 @@ export function installUi(): void {
                     (entry) => entry.id === value
                 );
                 if (match) {
-                    fillLogin(state.anchor, match.username, match.password);
+                    const secret = await sendVaultRequest<RevealedSecret>({
+                        type: "vault.reveal",
+                        kind: "login",
+                        id: match.id,
+                    });
+                    if (secret.kind === "login") {
+                        fillLogin(state.anchor, secret.username, secret.password);
+                    }
                 }
             } else if (state.kind === "card") {
                 const match = (state.matches as CardMatch[]).find(
                     (entry) => entry.id === value
                 );
                 if (match) {
-                    fillCard(state.anchor, match.card);
-                    state.anchor.focus({ preventScroll: true });
+                    const secret = await sendVaultRequest<RevealedSecret>({
+                        type: "vault.reveal",
+                        kind: "card",
+                        id: match.id,
+                    });
+                    if (secret.kind === "card") {
+                        fillCard(state.anchor, secret.card);
+                        state.anchor.focus({ preventScroll: true });
+                    }
                 }
             } else {
                 const match = (state.matches as IdentityMatch[]).find(
                     (entry) => entry.id === value
                 );
                 if (match) {
-                    fillIdentity(match.identity);
-                    state.anchor.focus({ preventScroll: true });
+                    const secret = await sendVaultRequest<RevealedSecret>({
+                        type: "vault.reveal",
+                        kind: "identity",
+                        id: match.id,
+                    });
+                    if (secret.kind === "identity") {
+                        fillIdentity(secret.identity);
+                        state.anchor.focus({ preventScroll: true });
+                    }
                 }
             }
         } finally {
@@ -192,7 +212,6 @@ export function installUi(): void {
             try {
                 const matches = await sendVaultRequest<LoginMatch[]>({
                     type: "vault.matches",
-                    url: location.href,
                     kind: "login",
                 });
                 const existing = matches?.[0];
@@ -234,7 +253,6 @@ export function installUi(): void {
             LoginMatch[] | IdentityMatch[] | CardMatch[]
         >({
             type: "vault.matches",
-            url: location.href,
             kind,
         });
         if (
@@ -244,7 +262,6 @@ export function installUi(): void {
         ) {
             const identities = await sendVaultRequest<IdentityMatch[]>({
                 type: "vault.matches",
-                url: location.href,
                 kind: "identity",
             });
             if (identities && identities.length > 0) {
@@ -379,15 +396,9 @@ export function installUi(): void {
     };
 
     function mount() {
-        const fontUrl = browser.runtime.getURL("/inter-latin.woff2");
-        const serifUrl = browser.runtime.getURL(
-            "/instrument-serif-latin-400-normal.woff2"
-        );
-        const fontFace = `@font-face{font-family:"Inter Variable";font-style:normal;font-display:swap;font-weight:100 900;src:url("${fontUrl}") format("woff2-variations");}`;
-        const patchedCss = replaceFontUrl(
-            replaceFontUrl(String(cssText), "/inter-latin.woff2", fontUrl),
-            "/instrument-serif-latin-400-normal.woff2",
-            serifUrl
+        const contentCss = String(cssText).replace(
+            /@font-face\s*\{[^}]*\}/g,
+            ""
         );
         const extraCss = `
 @layer properties {
@@ -435,13 +446,13 @@ export function installUi(): void {
 `;
 
         const style = document.createElement("style");
-        style.textContent = `${fontFace}\n${patchedCss}\n${extraCss}`;
+        style.textContent = `${contentCss}\n${extraCss}`;
 
         const host = document.createElement("div");
         host.setAttribute("data-vw-host", "");
         host.style.cssText =
             "all: initial !important; position: fixed !important; top: 0 !important; left: 0 !important; width: 0 !important; height: 0 !important; pointer-events: none !important; z-index: 2147483647 !important; display: block !important;";
-        shadowRoot = host.attachShadow({ mode: "open" });
+        shadowRoot = host.attachShadow({ mode: "closed" });
         shadowRoot.appendChild(style);
 
         const container = document.createElement("div");
@@ -457,6 +468,13 @@ export function installUi(): void {
         render(() => <ContentUi controller={controller} />, container);
     }
 
+    function isLoginTarget(detected: DetectedField): boolean {
+        return (
+            detected.kind === "username" ||
+            (detected.kind === "password" && !detected.newPassword)
+        );
+    }
+
     async function findFillTarget(): Promise<{
         anchor: HTMLInputElement;
         detected: DetectedField;
@@ -464,7 +482,9 @@ export function installUi(): void {
         const active = deepActiveElement();
         if (active instanceof HTMLInputElement) {
             const detected = detectField(active);
-            if (detected) return { anchor: active, detected };
+            if (detected && isLoginTarget(detected)) {
+                return { anchor: active, detected };
+            }
         }
         const passwords = Array.from(
             document.querySelectorAll<HTMLInputElement>(
@@ -473,14 +493,18 @@ export function installUi(): void {
         );
         for (const password of passwords) {
             const detected = detectField(password);
-            if (detected) return { anchor: password, detected };
+            if (detected && isLoginTarget(detected)) {
+                return { anchor: password, detected };
+            }
         }
         const inputs = Array.from(
             document.querySelectorAll<HTMLInputElement>("input")
         );
         for (const input of inputs) {
             const detected = detectField(input);
-            if (detected) return { anchor: input, detected };
+            if (detected && isLoginTarget(detected)) {
+                return { anchor: input, detected };
+            }
         }
         return null;
     }
@@ -488,23 +512,17 @@ export function installUi(): void {
     async function fillBest() {
         const target = await findFillTarget();
         if (!target) return;
-        const { anchor, detected } = target;
-        if (detected.kind === "password" && detected.newPassword) {
-            closeMenu();
-            void applyChoice({ anchor, kind: "new-password", matches: [] }, "");
-            return;
-        }
+        const { anchor } = target;
         try {
-            const resolved = await resolveMatches(detected);
-            if (!resolved) return;
+            const matches = await sendVaultRequest<LoginMatch[]>({
+                type: "vault.matches",
+                kind: "login",
+            });
+            if (!matches || matches.length === 0) return;
             closeMenu();
             void applyChoice(
-                {
-                    anchor,
-                    kind: resolved.kind,
-                    matches: resolved.matches,
-                },
-                resolved.matches[0].id
+                { anchor, kind: "login", matches },
+                matches[0].id
             );
         } catch {
             // Locked vault or unreachable background: nothing to fill.
@@ -515,12 +533,16 @@ export function installUi(): void {
 
     document.addEventListener(
         "focusin",
-        (event) => handleFocusCandidate(event.composedPath()[0] ?? null),
+        (event) => {
+            if (!event.isTrusted) return;
+            handleFocusCandidate(event.composedPath()[0] ?? null);
+        },
         true
     );
     document.addEventListener(
         "click",
         (event) => {
+            if (!event.isTrusted) return;
             const target = event.composedPath()[0] ?? null;
             if (
                 target instanceof HTMLInputElement &&
@@ -534,7 +556,8 @@ export function installUi(): void {
     );
     document.addEventListener(
         "submit",
-        () => {
+        (event) => {
+            if (!event.isTrusted) return;
             const pending = save();
             if (pending && !pending.saved && !pending.saving) {
                 void saveNow();
@@ -542,7 +565,7 @@ export function installUi(): void {
         },
         true
     );
-    window.addEventListener("vw:fill-best", () => {
+    setFillBestHandler(() => {
         void fillBest();
     });
 

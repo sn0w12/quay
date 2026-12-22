@@ -50,12 +50,44 @@ describe("URI matching", () => {
         expect(matchScore("https://github.com", "gist.github.com")).toBe(2);
         expect(matchScore("https://example.com", "example.org")).toBe(0);
         expect(matchScore("http://localhost:8792/", "localhost:8792")).toBe(3);
-        expect(matchScore("http://localhost:8792/", "localhost:8791")).toBe(1);
+        expect(matchScore("http://localhost:8792/", "localhost:8791")).toBe(0);
         expect(
             bestUriScore(
                 ["https://other.com", "https://example.com"],
                 "example.com"
             )
         ).toBe(3);
+    });
+
+    it("treats multi-tenant suffixes as separate registrable domains", () => {
+        expect(matchScore("https://victim.workers.dev", "evil.workers.dev")).toBe(
+            0
+        );
+        expect(matchScore("https://victim.github.io", "evil.github.io")).toBe(0);
+        expect(matchScore("https://victim.pages.dev", "victim.pages.dev")).toBe(
+            3
+        );
+        expect(
+            matchScore("https://victim.s3.amazonaws.com", "evil.s3.amazonaws.com")
+        ).toBe(0);
+        expect(matchScore("https://victim.blogspot.com", "evil.blogspot.com")).toBe(
+            0
+        );
+        expect(matchScore("https://a.example.co.uk", "b.example.co.uk")).toBe(1);
+        expect(matchScore("https://example.co.uk", "other.co.uk")).toBe(0);
+        expect(registrableDomain("com")).toBe("");
+        expect(registrableDomain("victim.workers.dev")).toBe(
+            "victim.workers.dev"
+        );
+        expect(matchScore("https://workers.dev", "evil.workers.dev")).toBe(0);
+    });
+
+    it("requires the port to match for registrable-domain matches", () => {
+        expect(matchScore("http://localhost:8792/", "localhost:8792")).toBe(3);
+        expect(matchScore("http://localhost:8792/", "localhost:8791")).toBe(0);
+        expect(matchScore("https://a.example.com:8443", "b.example.com")).toBe(0);
+        expect(matchScore("https://a.example.com:8443", "b.example.com:8443")).toBe(
+            1
+        );
     });
 });

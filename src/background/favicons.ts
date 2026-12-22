@@ -5,6 +5,8 @@ const HIT_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const MISS_TTL_MS = 6 * 60 * 60 * 1000;
 const FETCH_TIMEOUT_MS = 5000;
 const MAX_HTML_BYTES = 300_000;
+const MAX_ICON_BYTES = 256_000;
+const INLINE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 interface CacheEntry {
     url: string | null;
@@ -16,6 +18,8 @@ type FaviconCache = Record<string, CacheEntry>;
 let cache: FaviconCache | null = null;
 let loadingCache: Promise<FaviconCache> | null = null;
 const inFlight = new Map<string, Promise<string | null>>();
+const inlineCache = new Map<string, { dataUrl: string | null; at: number }>();
+const inlineInFlight = new Map<string, Promise<string | null>>();
 
 function attributeValue(attrs: string, name: string): string | null {
     const pattern = new RegExp(
@@ -52,7 +56,13 @@ export function extractIconHref(html: string, baseUrl: string): string | null {
             }
         } else if (relTokens.includes("apple-touch-icon") && !appleIcon) {
             try {
-                appleIcon = new URL(href, baseUrl).toString();
+                const resolved = new URL(href, baseUrl);
+                if (
+                    resolved.protocol === "http:" ||
+                    resolved.protocol === "https:"
+                ) {
+                    appleIcon = resolved.toString();
+                }
             } catch {
                 // Ignore malformed href values.
             }
@@ -159,5 +169,115 @@ export async function resolveFaviconUrl(
             inFlight.delete(origin);
         });
     inFlight.set(origin, lookup);
+    return lookup;
+}
+
+async function readIconBytes(response: Response): Promise<Uint8Array | null> {
+    if (!response.body) {
+        const buffer = new Uint8Array(await response.arrayBuffer());
+        return buffer.byteLength > MAX_ICON_BYTES ? null : buffer;
+    }
+    const reader = response.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    try {
+        for (;;) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            if (!value) continue;
+            total += value.byteLength;
+            if (total > MAX_ICON_BYTES) {
+                await reader.cancel().catch(() => {});
+                return null;
+            }
+            chunks.push(value);
+        }
+    } finally {
+        reader.cancel().catch(() => {});
+    }
+    const bytes = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+        bytes.set(chunk, offset);
+        offset += chunk.byteLength;
+    }
+    return bytes;
+}
+
+async function fetchIconDataUrl(iconUrl: string): Promise<string | null> {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+    try {
+        const parsed = new URL(iconUrl);
+        if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+            return null;
+        }
+        const response = await fetch(parsed.toString(), {
+            credentials: "omit",
+            redirect: "follow",
+            signal: controller.signal,
+        });
+        if (!response.ok) return null;
+        const contentType = (
+            response.headers.get("content-type") ?? ""
+        )
+            .split(";")[0]
+            .trim()
+            .toLowerCase();
+        if (!contentType.startsWith("image/")) return null;
+        const bytes = await readIconBytes(response);
+        if (!bytes || bytes.byteLength === 0) return null;
+        let binary = "";
+        const chunkSize = 0x8000;
+        for (let i = 0; i < bytes.length; i += chunkSize) {
+            binary += String.fromCharCode(
+                ...bytes.subarray(i, i + chunkSize)
+            );
+        }
+        return `data:${contentType};base64,${btoa(binary)}`;
+    } catch {
+        return null;
+    } finally {
+        clearTimeout(timeout);
+    }
+}
+
+export async function resolveFaviconDataUrl(
+    siteUrl: string
+): Promise<string | null> {
+    let origin: string;
+    try {
+        const parsed = new URL(siteUrl);
+        if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+            return null;
+        }
+        origin = parsed.origin;
+    } catch {
+        return null;
+    }
+    const cached = inlineCache.get(origin);
+    if (cached && Date.now() - cached.at < INLINE_TTL_MS) {
+        return cached.dataUrl;
+    }
+    const pending = inlineInFlight.get(origin);
+    if (pending) return pending;
+    const lookup = (async () => {
+        let iconUrl: string | null = null;
+        try {
+            iconUrl = await resolveFaviconUrl(siteUrl);
+        } catch {
+            iconUrl = null;
+        }
+        let dataUrl = iconUrl ? await fetchIconDataUrl(iconUrl) : null;
+        const fallbackUrl = `${origin}/favicon.ico`;
+        if (!dataUrl && iconUrl !== fallbackUrl) {
+            dataUrl = await fetchIconDataUrl(fallbackUrl);
+        }
+        inlineCache.set(origin, { dataUrl, at: Date.now() });
+        return dataUrl;
+    })().finally(() => {
+        inlineInFlight.delete(origin);
+    });
+    inlineInFlight.set(origin, lookup);
     return lookup;
 }
