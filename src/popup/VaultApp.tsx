@@ -103,7 +103,7 @@ export function VaultApp(props: VaultAppProps) {
                         variant="ghost"
                         size="icon"
                         aria-label="Lock vault"
-                        onClick={props.onLock}
+                        onClick={() => void props.onLock()}
                     >
                         <Icon icon={Lock} class="size-3.5" />
                     </Button>

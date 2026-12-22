@@ -13,6 +13,7 @@ import { Button } from "@/ui/components/button";
 import { Card } from "@/ui/components/card";
 import { Icon } from "@/ui/components/icon";
 import { SelectField, type SelectOption } from "@/ui/components/select";
+import { Spinner } from "@/ui/components/spinner";
 import { CopyButton } from "@/ui/copy-button";
 
 import { errorMessage, PAGE_WRAPPER, type VaultData } from "./shared";
@@ -37,12 +38,15 @@ interface SettingsPanelProps {
 
 export function SettingsPanel(props: SettingsPanelProps) {
     const [syncError, setSyncError] = createSignal<string | null>(null);
+    const [syncing, setSyncing] = createSignal(false);
     const [settingsError, setSettingsError] = createSignal<string | null>(null);
     const [signOutOpen, setSignOutOpen] = createSignal(false);
     const [signOutError, setSignOutError] = createSignal<string | null>(null);
 
     async function syncNow() {
+        if (syncing()) return;
         setSyncError(null);
+        setSyncing(true);
         try {
             const data = await sendVaultRequest<VaultData>({
                 type: "vault.sync",
@@ -50,6 +54,8 @@ export function SettingsPanel(props: SettingsPanelProps) {
             props.onVault(data);
         } catch (caught) {
             setSyncError(errorMessage(caught));
+        } finally {
+            setSyncing(false);
         }
     }
 
@@ -90,9 +96,17 @@ export function SettingsPanel(props: SettingsPanelProps) {
                         variant="outline"
                         size="sm"
                         class="shrink-0"
-                        onClick={syncNow}
+                        disabled={syncing()}
+                        onClick={() => void syncNow()}
                     >
-                        <Icon icon={RefreshCw} class="size-3.5" />
+                        <Show
+                            when={syncing()}
+                            fallback={
+                                <Icon icon={RefreshCw} class="size-3.5" />
+                            }
+                        >
+                            <Spinner class="size-3.5" />
+                        </Show>
                         Sync
                     </Button>
                 </div>
