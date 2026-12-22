@@ -1,0 +1,262 @@
+import { describe, expect, it } from "vitest";
+
+import {
+    decryptCiphers,
+    decryptFolders,
+    encryptItemInput,
+} from "@/lib/ciphers";
+import {
+    bytesToB64,
+    decryptString,
+    encryptBytes,
+    encryptString,
+    randomBytes,
+    symmetricKeyFromBytes,
+    utf8ToBytes,
+} from "@/lib/crypto";
+import {
+    CipherType,
+    type RawCipher,
+    type RawFolder,
+    type RawProfile,
+} from "@/lib/types";
+
+const userKey = symmetricKeyFromBytes(randomBytes(64));
+
+async function makeRawCipher(
+    overrides: Partial<RawCipher> = {}
+): Promise<RawCipher> {
+    return {
+        id: "cipher-1",
+        type: CipherType.Login,
+        name: await encryptString(userKey, "GitHub"),
+        notes: await encryptString(userKey, "Work account"),
+        favorite: true,
+        folderId: "folder-1",
+        login: {
+            username: await encryptString(userKey, "ada"),
+            password: await encryptString(userKey, "s3cret!"),
+            totp: null,
+            uris: [
+                {
+                    uri: await encryptString(
+                        userKey,
+                        "https://github.com/login"
+                    ),
+                },
+            ],
+        },
+        ...overrides,
+    };
+}
+
+describe("cipher encryption", () => {
+    it("decrypts login ciphers and skips deleted, org-owned, and unsupported items", async () => {
+        const login = await makeRawCipher();
+        const deleted = await makeRawCipher({
+            id: "deleted",
+            deletedDate: "2026-01-01T00:00:00Z",
+        });
+        const shared = await makeRawCipher({
+            id: "shared",
+            organizationId: "org-1",
+        });
+        const card = await makeRawCipher({ id: "card", type: CipherType.Card });
+        const broken = await makeRawCipher({
+            id: "broken",
+            name: "2.bad|data|mac",
+        });
+
+        const items = await decryptCiphers(userKey, [
+            login,
+            deleted,
+            shared,
+            card,
+            broken,
+        ]);
+        expect(items).toHaveLength(1);
+        expect(items[0]).toMatchObject({
+            id: "cipher-1",
+            type: CipherType.Login,
+            name: "GitHub",
+            notes: "Work account",
+            favorite: true,
+            folderId: "folder-1",
+            login: {
+                username: "ada",
+                password: "s3cret!",
+                uris: ["https://github.com/login"],
+            },
+        });
+    });
+
+    it("decrypts ciphers protected by a per-cipher key", async () => {
+        const cipherKeyText = "k".repeat(64);
+        const cipherKey = symmetricKeyFromBytes(utf8ToBytes(cipherKeyText));
+        const raw: RawCipher = {
+            id: "keyed",
+            type: CipherType.Login,
+            key: await encryptString(userKey, cipherKeyText),
+            name: await encryptString(cipherKey, "Cloudflare"),
+            login: {
+                username: await encryptString(cipherKey, "ada@example.com"),
+                password: await encryptString(cipherKey, "cf-password"),
+                uris: [
+                    {
+                        uri: await encryptString(
+                            cipherKey,
+                            "https://dash.cloudflare.com/login"
+                        ),
+                    },
+                ],
+            },
+        };
+        const [item] = await decryptCiphers(userKey, [raw]);
+        expect(item).toMatchObject({
+            id: "keyed",
+            name: "Cloudflare",
+            login: {
+                username: "ada@example.com",
+                password: "cf-password",
+                uris: ["https://dash.cloudflare.com/login"],
+            },
+        });
+    });
+
+    it("decrypts organization ciphers using the wrapped organization key", async () => {
+        const keyPair = (await crypto.subtle.generateKey(
+            {
+                name: "RSA-OAEP",
+                modulusLength: 2048,
+                publicExponent: new Uint8Array([1, 0, 1]),
+                hash: "SHA-1",
+            },
+            true,
+            ["encrypt", "decrypt"]
+        )) as CryptoKeyPair;
+        const pkcs8 = new Uint8Array(
+            await crypto.subtle.exportKey("pkcs8", keyPair.privateKey)
+        ) as Uint8Array<ArrayBuffer>;
+        const orgKeyBytes = randomBytes(64);
+        const orgKey = symmetricKeyFromBytes(orgKeyBytes);
+        const encryptedOrgKey =
+            "4." +
+            bytesToB64(
+                new Uint8Array(
+                    await crypto.subtle.encrypt(
+                        { name: "RSA-OAEP" },
+                        keyPair.publicKey,
+                        orgKeyBytes
+                    )
+                )
+            );
+        const profile: RawProfile = {
+            privateKey: await encryptBytes(userKey, pkcs8),
+            organizations: [{ id: "org-1", key: encryptedOrgKey }],
+        };
+        const raw: RawCipher = {
+            id: "shared",
+            organizationId: "org-1",
+            type: CipherType.Login,
+            name: await encryptString(orgKey, "Shared Cloudflare"),
+            login: {
+                username: await encryptString(orgKey, "org-user"),
+                password: await encryptString(orgKey, "org-pass"),
+                uris: [
+                    {
+                        uri: await encryptString(
+                            orgKey,
+                            "https://dash.cloudflare.com"
+                        ),
+                    },
+                ],
+            },
+        };
+        const [item] = await decryptCiphers(userKey, [raw], profile);
+        expect(item).toMatchObject({
+            id: "shared",
+            organizationId: "org-1",
+            name: "Shared Cloudflare",
+            login: {
+                username: "org-user",
+                password: "org-pass",
+                uris: ["https://dash.cloudflare.com"],
+            },
+        });
+    });
+
+    it("decrypts identity ciphers", async () => {
+        const raw: RawCipher = {
+            id: "id-1",
+            type: CipherType.Identity,
+            name: await encryptString(userKey, "Home"),
+            identity: {
+                firstName: await encryptString(userKey, "Ada"),
+                lastName: await encryptString(userKey, "Lovelace"),
+                email: await encryptString(userKey, "ada@example.com"),
+            },
+        };
+        const [item] = await decryptCiphers(userKey, [raw]);
+        expect(item.type).toBe(CipherType.Identity);
+        expect(item.identity?.firstName).toBe("Ada");
+        expect(item.identity?.email).toBe("ada@example.com");
+        expect(item.identity?.phone).toBe("");
+    });
+
+    it("encrypts a login item into Vaultwarden's payload shape", async () => {
+        const payload = await encryptItemInput(userKey, {
+            type: CipherType.Login,
+            name: "Example",
+            notes: "note",
+            folderId: "folder-1",
+            login: {
+                username: "user",
+                password: "pass",
+                uris: ["https://example.com", "  "],
+            },
+        });
+        expect(payload.type).toBe(CipherType.Login);
+        expect(payload.folderId).toBe("folder-1");
+        expect(typeof payload.name).toBe("string");
+        expect(await decryptString(userKey, payload.name as string)).toBe(
+            "Example"
+        );
+        expect(await decryptString(userKey, payload.notes as string)).toBe(
+            "note"
+        );
+        const login = payload.login as {
+            username: string;
+            password: string;
+            uris: { uri: string }[];
+        };
+        expect(await decryptString(userKey, login.username)).toBe("user");
+        expect(await decryptString(userKey, login.password)).toBe("pass");
+        expect(login.uris).toHaveLength(1);
+        expect(await decryptString(userKey, login.uris[0].uri)).toBe(
+            "https://example.com"
+        );
+    });
+
+    it("encrypts identity fields and nulls empty ones", async () => {
+        const payload = await encryptItemInput(userKey, {
+            type: CipherType.Identity,
+            name: "Me",
+            identity: { firstName: "Ada", lastName: "Lovelace", email: "" },
+        });
+        const identity = payload.identity as Record<string, string | null>;
+        expect(await decryptString(userKey, identity.firstName!)).toBe("Ada");
+        expect(await decryptString(userKey, identity.lastName!)).toBe(
+            "Lovelace"
+        );
+        expect(identity.email).toBeNull();
+    });
+
+    it("decrypts folders and skips broken names", async () => {
+        const folders: RawFolder[] = [
+            { id: "1", name: await encryptString(userKey, "Work") },
+            { id: "2", name: "0.invalid" },
+        ];
+        const result = await decryptFolders(userKey, folders);
+        expect(result).toEqual([{ id: "1", name: "Work" }]);
+    });
+});

@@ -1,0 +1,49 @@
+{
+    "name": "vaultwarden-extension",
+    "version": "0.1.0",
+    "private": true,
+    "description": "A light Vaultwarden browser extension for Helium and Chromium.",
+    "type": "module",
+    "scripts": {
+        "dev": "wxt",
+        "build": "wxt build",
+        "zip": "wxt zip",
+        "compile": "tsc --noEmit",
+        "test": "vitest run",
+        "test:watch": "vitest",
+        "lint": "oxlint .",
+        "postinstall": "wxt prepare",
+        "fmt": "oxfmt .",
+        "icons": "node scripts/generate-icons.mjs"
+    },
+    "dependencies": {
+        "@solidjs/web": "2.0.6",
+        "@ui-sdk/core": "0.1.0-beta.26",
+        "@ui-sdk/solid": "0.1.0-beta.26",
+        "class-variance-authority": "^0.7.1",
+        "clsx": "^2.1.1",
+        "hash-wasm": "^4.13.0",
+        "lucide": "^1.94.0",
+        "solid-js": "2.0.6",
+        "tailwind-merge": "^3.7.3"
+    },
+    "devDependencies": {
+        "@solidjs/testing-library": "1.0.0-rc.2",
+        "@solidjs/vite-plugin": "^3.0.1",
+        "@tailwindcss/vite": "^4.3.5",
+        "@testing-library/jest-dom": "^6.9.1",
+        "@testing-library/user-event": "^14.6.1",
+        "@types/chrome": "^0.1.38",
+        "@types/node": "^26.6.12",
+        "jsdom": "^28.0.0",
+        "oxfmt": "^0.84.0",
+        "oxlint": "^1.99.0",
+        "playwright-core": "^1.66.1",
+        "sharp": "^0.35.6",
+        "tailwindcss": "^4.3.5",
+        "typescript": "~5.9.3",
+        "vite": "^8.4.5",
+        "vitest": "^5.1.2",
+        "wxt": "^0.21.5"
+    }
+}
