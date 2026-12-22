@@ -129,7 +129,7 @@ export function AuthView(props: AuthViewProps) {
     return (
         <div class="flex w-full flex-col gap-4 p-5">
             <Show when={props.mode === "locked" || challenge()}>
-                <h1 class="text-base font-semibold tracking-tight">
+                <h1>
                     {challenge() ? "Two-factor authentication" : "Unlock vault"}
                 </h1>
             </Show>

@@ -89,7 +89,7 @@ export function BasicAuthPrompt(props: { id?: string }) {
                 {(current) => (
                     <div class="flex flex-col gap-4">
                         <div class="flex flex-col gap-1">
-                            <h1 class="text-base font-semibold">
+                            <h1>
                                 Use saved login?
                             </h1>
                             <p class="text-xs text-muted-foreground">

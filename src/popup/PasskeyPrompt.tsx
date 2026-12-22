@@ -198,7 +198,7 @@ export function PasskeyPrompt(props: { id?: string }) {
                                     void unlock();
                                 }}
                             >
-                                <h1 class="text-base font-semibold">
+                                <h1>
                                     Unlock vault
                                 </h1>
                                 <PasswordField
@@ -241,7 +241,7 @@ export function PasskeyPrompt(props: { id?: string }) {
                         }
                     >
                         <div class="flex flex-col gap-4">
-                            <h1 class="text-base font-semibold">
+                            <h1>
                                 {current().mode === "create"
                                     ? "Create passkey"
                                     : "Use passkey"}
