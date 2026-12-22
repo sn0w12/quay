@@ -74,9 +74,8 @@ export function Favicon(props: FaviconProps) {
                 class={`absolute inset-0 flex items-center justify-center rounded-lg border bg-card text-xs font-semibold uppercase transition-opacity duration-150 ${
                     loaded() && !failed() ? "opacity-0" : ""
                 }`}
-            >
-                {initial()}
-            </span>
+                data-vw-initial={initial()}
+            />
             <Show when={src() && !failed()}>
                 <img
                     src={src() ?? ""}

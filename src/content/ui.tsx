@@ -6,6 +6,7 @@ import { Icon } from "@/ui/components/icon";
 import { ScrollArea } from "@/ui/components/scroll-area";
 import { Favicon } from "@/ui/favicon";
 
+import { SecretText } from "./SecretText";
 import { SavePrompt } from "./SavePrompt";
 import type { UiController } from "./state";
 
@@ -323,13 +324,15 @@ function MenuPopup(props: MenuPopupProps) {
                                     </span>
                                 </Show>
                                 <span class="flex min-w-0 flex-1 flex-col">
-                                    <span class="truncate text-sm font-medium">
-                                        {row.title}
-                                    </span>
+                                    <SecretText
+                                        value={row.title}
+                                        class="truncate text-sm font-medium"
+                                    />
                                     <Show when={row.subtitle}>
-                                        <span class="truncate text-xs text-muted-foreground">
-                                            {row.subtitle}
-                                        </span>
+                                        <SecretText
+                                            value={row.subtitle}
+                                            class="truncate text-xs text-muted-foreground"
+                                        />
                                     </Show>
                                 </span>
                                 <Show when={row.passkey}>

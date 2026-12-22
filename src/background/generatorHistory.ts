@@ -9,6 +9,8 @@ import { loadGeneratorHistoryRetention } from "@/lib/generatorStore";
 
 const HISTORY_KEY = "vw.generatorHistory";
 
+void browser.storage.local.remove(HISTORY_KEY).catch(() => {});
+
 let queue: Promise<unknown> = Promise.resolve();
 
 function isHistoryEntry(value: unknown): value is GeneratorHistoryEntry {
@@ -25,7 +27,7 @@ async function readHistory(): Promise<{
     entries: GeneratorHistoryEntry[];
     pruned: boolean;
 }> {
-    const stored = await browser.storage.local.get(HISTORY_KEY);
+    const stored = await browser.storage.session.get(HISTORY_KEY);
     const raw = stored[HISTORY_KEY];
     if (!Array.isArray(raw)) return { entries: [], pruned: false };
     const valid = raw.filter(isHistoryEntry);
@@ -35,7 +37,7 @@ async function readHistory(): Promise<{
 }
 
 async function writeHistory(entries: GeneratorHistoryEntry[]): Promise<void> {
-    await browser.storage.local.set({ [HISTORY_KEY]: entries });
+    await browser.storage.session.set({ [HISTORY_KEY]: entries });
 }
 
 export async function listGeneratorHistory(): Promise<GeneratorHistoryEntry[]> {

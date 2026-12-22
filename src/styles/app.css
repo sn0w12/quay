@@ -20,6 +20,14 @@
         format("woff2-variations");
 }
 
+[data-vw-text]::before {
+    content: attr(data-vw-text);
+}
+
+[data-vw-initial]::before {
+    content: attr(data-vw-initial);
+}
+
 @theme inline {
     --font-sans:
         "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI",

@@ -59,7 +59,21 @@ export function normalizeServerUrl(value: string): string {
         throw new Error("That server URL is not valid");
     }
     if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
-        throw new Error("The server URL must start with https://");
+        throw new Error("The server URL must use https://");
+    }
+    if (parsed.username || parsed.password) {
+        throw new Error("The server URL must not include credentials");
+    }
+    if (parsed.protocol === "http:") {
+        const hostname = parsed.hostname.toLowerCase();
+        const loopback =
+            hostname === "localhost" ||
+            hostname === "127.0.0.1" ||
+            hostname === "[::1]" ||
+            hostname === "::1";
+        if (!loopback) {
+            throw new Error("The server URL must use https://");
+        }
     }
     parsed.hash = "";
     parsed.search = "";

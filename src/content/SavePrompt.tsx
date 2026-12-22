@@ -5,6 +5,7 @@ import { Button } from "@/ui/components/button";
 import { Icon } from "@/ui/components/icon";
 import { Spinner } from "@/ui/components/spinner";
 
+import { SecretText } from "./SecretText";
 import type { SaveState } from "./state";
 
 interface SavePromptProps {
@@ -18,6 +19,10 @@ export function SavePrompt(props: SavePromptProps) {
     const done = () => pending().saved;
     const busy = () => pending().saving || pending().saved;
     const update = () => pending().mode === "update";
+    const account = () =>
+        pending().username
+            ? `${pending().name} · ${pending().username}`
+            : pending().name;
 
     return (
         <div
@@ -37,12 +42,10 @@ export function SavePrompt(props: SavePromptProps) {
                               ? "Update password?"
                               : "Save password?"}
                     </span>
-                    <span class="truncate text-xs text-muted-foreground">
-                        {pending().name}
-                        <Show when={pending().username}>
-                            {` · ${pending().username}`}
-                        </Show>
-                    </span>
+                    <SecretText
+                        value={account()}
+                        class="truncate text-xs text-muted-foreground"
+                    />
                 </div>
                 <Button
                     variant="ghost"
@@ -63,7 +66,7 @@ export function SavePrompt(props: SavePromptProps) {
                             icon={TriangleAlert}
                             class="mt-0.5 size-3.5 shrink-0"
                         />
-                        <span>{message()}</span>
+                        <SecretText value={message()} />
                     </div>
                 )}
             </Show>

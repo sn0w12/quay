@@ -106,6 +106,45 @@ describe("key derivation", () => {
         expect(bytesToB64(a)).toBe(bytesToB64(b));
         expect(bytesToB64(a)).not.toBe(bytesToB64(c));
     });
+
+    it("rejects out-of-range KDF parameters", async () => {
+        await expect(
+            deriveMasterKey("hunter2", "user@example.com", {
+                kdf: 0,
+                iterations: 1,
+            })
+        ).rejects.toThrow(/iteration/i);
+        await expect(
+            deriveMasterKey("hunter2", "user@example.com", {
+                kdf: 0,
+                iterations: 100_000_000,
+            })
+        ).rejects.toThrow(/iteration/i);
+        await expect(
+            deriveMasterKey("hunter2", "user@example.com", {
+                kdf: 1,
+                iterations: 2,
+                memory: 1024 * 1024,
+                parallelism: 1,
+            })
+        ).rejects.toThrow(/memory/i);
+        await expect(
+            deriveMasterKey("hunter2", "user@example.com", {
+                kdf: 1,
+                iterations: 1,
+                memory: 16,
+                parallelism: 1,
+            })
+        ).rejects.toThrow(/iteration/i);
+        await expect(
+            deriveMasterKey("hunter2", "user@example.com", {
+                kdf: 1,
+                iterations: 2,
+                memory: 16,
+                parallelism: 99,
+            })
+        ).rejects.toThrow(/parallel/i);
+    });
 });
 
 describe("EncString", () => {

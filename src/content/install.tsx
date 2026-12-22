@@ -441,7 +441,8 @@ export function installUi(): void {
         --tw-content: "";
     }
 }
-:host { all: initial; }
+:host { all: initial; -webkit-user-select: none !important; user-select: none !important; }
+[data-vw-root], [data-vw-root] * { -webkit-user-select: none !important; user-select: none !important; }
 [data-vw-root] { font-family: var(--font-sans); color: var(--foreground); font-size: var(--text-sm); line-height: var(--text-sm--line-height); }
 `;
 

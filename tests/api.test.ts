@@ -23,6 +23,13 @@ describe("normalizeServerUrl", () => {
         ).toBe("https://vault.example.com/bitwarden");
         expect(() => normalizeServerUrl("")).toThrow();
         expect(() => normalizeServerUrl("ftp://vault.example.com")).toThrow();
+        expect(normalizeServerUrl("http://localhost:8080")).toBe(
+            "http://localhost:8080"
+        );
+        expect(() => normalizeServerUrl("http://vault.example.com")).toThrow();
+        expect(() =>
+            normalizeServerUrl("https://user:pass@vault.example.com")
+        ).toThrow();
     });
 });
 

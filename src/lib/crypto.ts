@@ -149,16 +149,46 @@ export async function deriveMasterKey(
     const salt = utf8ToBytes(email.trim().toLowerCase());
     const passwordBytes = utf8ToBytes(password);
     if (kdf.kdf === KdfType.Pbkdf2Sha256) {
+        if (
+            !Number.isInteger(kdf.iterations) ||
+            kdf.iterations < 100_000 ||
+            kdf.iterations > 10_000_000
+        ) {
+            throw new Error("Unsupported PBKDF2 iteration count");
+        }
         return pbkdf2(passwordBytes, salt, kdf.iterations);
     }
     if (kdf.kdf === KdfType.Argon2id) {
+        const memory = kdf.memory ?? 64;
+        const parallelism = kdf.parallelism ?? 4;
+        if (
+            !Number.isInteger(kdf.iterations) ||
+            kdf.iterations < 2 ||
+            kdf.iterations > 100
+        ) {
+            throw new Error("Unsupported Argon2 iteration count");
+        }
+        if (
+            !Number.isInteger(memory) ||
+            memory < 16 ||
+            memory > 1024
+        ) {
+            throw new Error("Unsupported Argon2 memory size");
+        }
+        if (
+            !Number.isInteger(parallelism) ||
+            parallelism < 1 ||
+            parallelism > 16
+        ) {
+            throw new Error("Unsupported Argon2 parallelism");
+        }
         const { argon2id } = await import("hash-wasm/dist/argon2.umd.min.js");
         const hash = await argon2id({
             password: passwordBytes,
             salt,
-            parallelism: kdf.parallelism ?? 4,
+            parallelism,
             iterations: kdf.iterations,
-            memorySize: (kdf.memory ?? 64) * 1024,
+            memorySize: memory * 1024,
             hashLength: 32,
             outputType: "binary",
         });

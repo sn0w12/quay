@@ -391,6 +391,5 @@ export function isValidRpId(rpId: string, origin: string): boolean {
         return false;
     }
     if (hostname !== rp && !hostname.endsWith(`.${rp}`)) return false;
-    const domain = getDomain(rp, { allowPrivateDomains: true });
-    return Boolean(domain) && domain === rp;
+    return Boolean(getDomain(rp, { allowPrivateDomains: true }));
 }

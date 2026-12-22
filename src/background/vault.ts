@@ -71,6 +71,7 @@ import {
 } from "@/lib/webauthn";
 
 import { requestBasicAuthApproval } from "./basicAuthApproval";
+import { clearGeneratorHistory } from "./generatorHistory";
 import {
     requestPasskeyApproval,
     type PasskeyChoice,
@@ -160,7 +161,6 @@ let cache: CacheRecord | null = null;
 let session: SessionRecord | null = null;
 let userKey: SymmetricKey | null = null;
 let lastPersistedActive = 0;
-let persistedUnlocked: string | null = null;
 
 function errorMessage(error: unknown): string {
     if (error instanceof Error) return error.message;
@@ -183,13 +183,9 @@ async function load(): Promise<void> {
         settings = mergeSettings(local[SETTINGS_KEY]);
         auth = (local[AUTH_KEY] as AuthRecord | undefined) ?? null;
         cache = (local[CACHE_KEY] as CacheRecord | undefined) ?? null;
-        const storedUnlocked = local[UNLOCKED_KEY] as
-            | { userKey?: string }
-            | undefined;
-        persistedUnlocked =
-            typeof storedUnlocked?.userKey === "string"
-                ? storedUnlocked.userKey
-                : null;
+        if (local[UNLOCKED_KEY] !== undefined) {
+            void browser.storage.local.remove(UNLOCKED_KEY).catch(() => {});
+        }
         const storedSession =
             (sess[SESSION_KEY] as SessionRecord | undefined) ?? null;
         if (storedSession) {
@@ -207,38 +203,6 @@ async function load(): Promise<void> {
                 }
             } catch {
                 await clearSession();
-            }
-        }
-        if (
-            !session &&
-            auth &&
-            cache &&
-            settings.lockTimeoutMinutes === 0 &&
-            persistedUnlocked
-        ) {
-            try {
-                const key = symmetricKeyFromBytes(
-                    b64ToBytes(persistedUnlocked)
-                );
-                const items = await decryptCiphers(
-                    key,
-                    cache.raw.ciphers,
-                    cache.raw.profile
-                );
-                const folders = await decryptFolders(key, cache.raw.folders);
-                userKey = key;
-                session = {
-                    userKey: persistedUnlocked,
-                    items,
-                    folders,
-                    email: auth.email,
-                    serverUrl: auth.serverUrl,
-                    syncedAt: cache.syncedAt,
-                    lastActive: Date.now(),
-                };
-                await saveSession();
-            } catch {
-                await dropUnlocked();
             }
         }
         loaded = true;
@@ -285,24 +249,9 @@ async function clearSession(): Promise<void> {
     session = null;
     userKey = null;
     lastPersistedActive = 0;
-    persistedUnlocked = null;
     await browser.storage.session.remove(SESSION_KEY);
     await browser.storage.local.remove(UNLOCKED_KEY);
     await browser.alarms.clear(LOCK_ALARM).catch(() => {});
-}
-
-async function persistUnlocked(): Promise<void> {
-    if (!session || !auth || settings.lockTimeoutMinutes !== 0) return;
-    if (persistedUnlocked === session.userKey) return;
-    persistedUnlocked = session.userKey;
-    await browser.storage.local.set({
-        [UNLOCKED_KEY]: { userKey: session.userKey },
-    });
-}
-
-async function dropUnlocked(): Promise<void> {
-    persistedUnlocked = null;
-    await browser.storage.local.remove(UNLOCKED_KEY);
 }
 
 function timeoutMs(): number {
@@ -327,7 +276,6 @@ async function touch(): Promise<void> {
     if (session.lastActive - lastPersistedActive > 15_000) {
         await saveSession();
     }
-    await persistUnlocked();
     await scheduleLock();
 }
 
@@ -788,6 +736,7 @@ async function handleVaultLock(): Promise<VaultStatus> {
 
 async function handleVaultLogout(): Promise<VaultStatus> {
     await clearSession();
+    await clearGeneratorHistory();
     auth = null;
     cache = null;
     await Promise.all([saveAuth(), saveCache()]);
@@ -925,11 +874,6 @@ async function handleVaultSettings(
         Math.min(1440, Math.round(lockTimeoutMinutes))
     );
     await saveSettings();
-    if (settings.lockTimeoutMinutes === 0) {
-        await persistUnlocked();
-    } else {
-        await dropUnlocked();
-    }
     await scheduleLock();
     return { lockTimeoutMinutes: settings.lockTimeoutMinutes };
 }

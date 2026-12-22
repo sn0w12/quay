@@ -314,6 +314,15 @@ describe("WebAuthn helpers", () => {
         expect(isValidRpId("example.com", "https://evil-example.com")).toBe(
             false
         );
+        expect(isValidRpId("www.example.com", "https://www.example.com")).toBe(
+            true
+        );
+        expect(
+            isValidRpId("accounts.google.com", "https://accounts.google.com")
+        ).toBe(true);
+        expect(
+            isValidRpId("www.example.com", "https://example.com")
+        ).toBe(false);
     });
 });
 
