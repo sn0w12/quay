@@ -6,10 +6,13 @@ import {
     type GeneratorHistoryEntry,
 } from "@/lib/generator";
 import { loadGeneratorHistoryRetention } from "@/lib/generatorStore";
+import {
+    decryptJson,
+    encryptJson,
+    isEncryptedEnvelope,
+} from "@/lib/secureStore";
 
 const HISTORY_KEY = "vw.generatorHistory";
-
-void browser.storage.local.remove(HISTORY_KEY).catch(() => {});
 
 let queue: Promise<unknown> = Promise.resolve();
 
@@ -27,16 +30,38 @@ async function readHistory(): Promise<{
     entries: GeneratorHistoryEntry[];
     pruned: boolean;
 }> {
-    const stored = await browser.storage.session.get(HISTORY_KEY);
-    const raw = stored[HISTORY_KEY];
+    const local = await browser.storage.local.get(HISTORY_KEY);
+    const storedLocal = local[HISTORY_KEY];
+    let raw: unknown = null;
+    let legacy = false;
+    if (Array.isArray(storedLocal)) {
+        raw = storedLocal;
+        legacy = true;
+    } else if (isEncryptedEnvelope(storedLocal)) {
+        raw = await decryptJson<unknown>(storedLocal);
+    }
+    if (!Array.isArray(raw)) {
+        const sessionStored = await browser.storage.session.get(HISTORY_KEY);
+        raw = sessionStored[HISTORY_KEY];
+    }
     if (!Array.isArray(raw)) return { entries: [], pruned: false };
     const valid = raw.filter(isHistoryEntry);
     const retentionMs = await loadGeneratorHistoryRetention();
     const entries = pruneGeneratorHistory(valid, Date.now(), retentionMs);
-    return { entries, pruned: entries.length !== raw.length };
+    return {
+        entries,
+        pruned: legacy || entries.length !== raw.length,
+    };
 }
 
 async function writeHistory(entries: GeneratorHistoryEntry[]): Promise<void> {
+    const encrypted = await encryptJson(entries);
+    if (encrypted) {
+        await browser.storage.local.set({ [HISTORY_KEY]: encrypted });
+        await browser.storage.session.remove(HISTORY_KEY).catch(() => {});
+        return;
+    }
+    await browser.storage.local.remove(HISTORY_KEY).catch(() => {});
     await browser.storage.session.set({ [HISTORY_KEY]: entries });
 }
 
@@ -61,7 +86,10 @@ export function addGeneratorHistory(
 }
 
 export async function clearGeneratorHistory(): Promise<void> {
-    const task = queue.then(() => writeHistory([]));
+    const task = queue.then(async () => {
+        await browser.storage.local.remove(HISTORY_KEY).catch(() => {});
+        await browser.storage.session.remove(HISTORY_KEY).catch(() => {});
+    });
     queue = task.catch(() => {});
     await task;
 }

@@ -41,6 +41,7 @@ interface PendingEntry {
 }
 
 const pending = new Map<string, PendingEntry>();
+const MAX_PENDING_BASIC_AUTH = 8;
 
 function notifyPendingChanged(): void {
     browser.runtime
@@ -168,7 +169,7 @@ export function requestBasicAuthApproval(input: {
         })),
     };
     return new Promise((resolve) => {
-        if (input.signal?.aborted) {
+        if (input.signal?.aborted || pending.size >= MAX_PENDING_BASIC_AUTH) {
             resolve(null);
             return;
         }

@@ -98,10 +98,49 @@ export function matchScore(itemUri: string, pageHost: string): number {
     return 0;
 }
 
+export function matchScoreForUrl(itemUri: string, pageUrl: string): number {
+    let page: URL;
+    try {
+        page = new URL(pageUrl);
+    } catch {
+        return 0;
+    }
+    if (page.protocol !== "http:" && page.protocol !== "https:") return 0;
+    const value = itemUri.trim();
+    if (!value) return 0;
+    let item: URL;
+    try {
+        item = new URL(
+            /^[a-z][a-z0-9+.-]*:\/\//i.test(value) ? value : `https://${value}`
+        );
+    } catch {
+        return 0;
+    }
+    if (page.protocol === "http:") {
+        if (
+            item.protocol === "https:" ||
+            item.protocol === "wss:" ||
+            item.protocol === "ws:"
+        ) {
+            return 0;
+        }
+    }
+    return matchScore(itemUri, page.host);
+}
+
 export function bestUriScore(uris: string[], pageHost: string): number {
     let best = 0;
     for (const uri of uris) {
         const score = matchScore(uri, pageHost);
+        if (score > best) best = score;
+    }
+    return best;
+}
+
+export function bestUriScoreForUrl(uris: string[], pageUrl: string): number {
+    let best = 0;
+    for (const uri of uris) {
+        const score = matchScoreForUrl(uri, pageUrl);
         if (score > best) best = score;
     }
     return best;

@@ -151,6 +151,14 @@ describe("EncString", () => {
     const keyBytes = new Uint8Array(64).map((_, index) => index + 1);
     const key = symmetricKeyFromBytes(keyBytes);
 
+    it("rejects unauthenticated legacy type 0 ciphertext", async () => {
+        const iv = Buffer.alloc(16, 1).toString("base64");
+        const data = Buffer.alloc(16, 2).toString("base64");
+        await expect(decryptString(key, `0.${iv}|${data}`)).rejects.toThrow(
+            /unsupported encryption type/i
+        );
+    });
+
     it("round-trips a type 2 string", async () => {
         const encrypted = await encryptString(key, "pässwörd 🔐");
         expect(encrypted.startsWith("2.")).toBe(true);

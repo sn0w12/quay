@@ -346,6 +346,22 @@ function handlePasskeyOperationMessage(
             ? message.requestId
             : crypto.randomUUID();
     const key = passkeyRequestKey(requestId, sender);
+    if (!passkeyRequests.has(key)) {
+        let tabPending = 0;
+        for (const entry of passkeyRequests.values()) {
+            if (entry.tabId === sender.tab?.id) tabPending++;
+        }
+        if (tabPending >= 3) {
+            sendResponse({
+                ok: false,
+                error: {
+                    name: "NotAllowedError",
+                    message: "Too many passkey requests",
+                },
+            });
+            return false;
+        }
+    }
     passkeyRequests.get(key)?.controller.abort();
     const controller = new AbortController();
     passkeyRequests.set(key, {

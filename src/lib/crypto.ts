@@ -272,9 +272,6 @@ function encryptionParts(
         }
         throw new Error("Unsupported key for AES-128");
     }
-    if (type === EncryptionType.AesCbc256) {
-        return { encKey: key.encKey.subarray(0, 32), macKey: null };
-    }
     throw new Error(`Unsupported encryption type: ${type}`);
 }
 

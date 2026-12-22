@@ -30,7 +30,12 @@ import {
     type Bytes,
     type SymmetricKey,
 } from "@/lib/crypto";
-import { bestUriScore, hostOfUrl, matchScore } from "@/lib/matching";
+import {
+    bestUriScore,
+    bestUriScoreForUrl,
+    hostOfUrl,
+    matchScoreForUrl,
+} from "@/lib/matching";
 import type { VaultRequest, VaultResponse, VaultStatus } from "@/lib/messages";
 import {
     CipherType,
@@ -69,6 +74,12 @@ import {
     type SerializedPublicKeyCredentialCreationOptions,
     type SerializedPublicKeyCredentialRequestOptions,
 } from "@/lib/webauthn";
+
+import {
+    decryptJson,
+    encryptJson,
+    isEncryptedEnvelope,
+} from "@/lib/secureStore";
 
 import { requestBasicAuthApproval } from "./basicAuthApproval";
 import { clearGeneratorHistory } from "./generatorHistory";
@@ -138,6 +149,16 @@ interface SessionRecord {
     lastActive: number;
 }
 
+function isAuthRecord(value: unknown): value is AuthRecord {
+    if (!value || typeof value !== "object") return false;
+    const record = value as Record<string, unknown>;
+    return (
+        typeof record.serverUrl === "string" &&
+        typeof record.email === "string" &&
+        typeof record.protectedUserKey === "string"
+    );
+}
+
 class VaultError extends Error {
     code: string;
 
@@ -161,6 +182,7 @@ let cache: CacheRecord | null = null;
 let session: SessionRecord | null = null;
 let userKey: SymmetricKey | null = null;
 let lastPersistedActive = 0;
+let persistedUnlocked: string | null = null;
 
 function errorMessage(error: unknown): string {
     if (error instanceof Error) return error.message;
@@ -178,12 +200,31 @@ async function load(): Promise<void> {
                 SETTINGS_KEY,
                 UNLOCKED_KEY,
             ]),
-            browser.storage.session.get(SESSION_KEY),
+            browser.storage.session.get([SESSION_KEY, AUTH_KEY]),
         ]);
         settings = mergeSettings(local[SETTINGS_KEY]);
-        auth = (local[AUTH_KEY] as AuthRecord | undefined) ?? null;
+        const storedAuth = local[AUTH_KEY];
+        let legacyAuth = false;
+        if (isEncryptedEnvelope(storedAuth)) {
+            const decryptedAuth = await decryptJson<AuthRecord>(storedAuth);
+            auth = isAuthRecord(decryptedAuth) ? decryptedAuth : null;
+        } else if (isAuthRecord(storedAuth)) {
+            auth = storedAuth;
+            legacyAuth = true;
+        } else {
+            auth = null;
+        }
+        if (!auth && isAuthRecord(sess[AUTH_KEY])) {
+            auth = sess[AUTH_KEY] as AuthRecord;
+        }
+        if (legacyAuth) await saveAuth();
         cache = (local[CACHE_KEY] as CacheRecord | undefined) ?? null;
-        if (local[UNLOCKED_KEY] !== undefined) {
+        const storedUnlocked = local[UNLOCKED_KEY];
+        const legacyUnlocked =
+            storedUnlocked &&
+            typeof storedUnlocked === "object" &&
+            "userKey" in storedUnlocked;
+        if (legacyUnlocked) {
             void browser.storage.local.remove(UNLOCKED_KEY).catch(() => {});
         }
         const storedSession =
@@ -204,6 +245,48 @@ async function load(): Promise<void> {
             } catch {
                 await clearSession();
             }
+        }
+        if (
+            !session &&
+            auth &&
+            cache &&
+            settings.lockTimeoutMinutes === 0 &&
+            isEncryptedEnvelope(storedUnlocked)
+        ) {
+            const persistedKey = await decryptJson<string>(storedUnlocked);
+            if (typeof persistedKey === "string") {
+                try {
+                    const key = symmetricKeyFromBytes(b64ToBytes(persistedKey));
+                    const items = await decryptCiphers(
+                        key,
+                        cache.raw.ciphers,
+                        cache.raw.profile
+                    );
+                    const folders = await decryptFolders(
+                        key,
+                        cache.raw.folders
+                    );
+                    userKey = key;
+                    persistedUnlocked = persistedKey;
+                    session = {
+                        userKey: persistedKey,
+                        items,
+                        folders,
+                        email: auth.email,
+                        serverUrl: auth.serverUrl,
+                        syncedAt: cache.syncedAt,
+                        lastActive: Date.now(),
+                    };
+                    await saveSession();
+                } catch {
+                    await dropUnlocked();
+                }
+            } else {
+                await dropUnlocked();
+            }
+        }
+        if (settings.lockTimeoutMinutes !== 0 && storedUnlocked !== undefined) {
+            void browser.storage.local.remove(UNLOCKED_KEY).catch(() => {});
         }
         loaded = true;
     })();
@@ -227,8 +310,19 @@ async function saveSettings(): Promise<void> {
 }
 
 async function saveAuth(): Promise<void> {
-    if (auth) await browser.storage.local.set({ [AUTH_KEY]: auth });
-    else await browser.storage.local.remove(AUTH_KEY);
+    if (!auth) {
+        await browser.storage.local.remove(AUTH_KEY);
+        await browser.storage.session.remove(AUTH_KEY).catch(() => {});
+        return;
+    }
+    const encrypted = await encryptJson(auth);
+    if (encrypted) {
+        await browser.storage.local.set({ [AUTH_KEY]: encrypted });
+        await browser.storage.session.remove(AUTH_KEY).catch(() => {});
+        return;
+    }
+    await browser.storage.local.remove(AUTH_KEY);
+    await browser.storage.session.set({ [AUTH_KEY]: auth });
 }
 
 async function saveCache(): Promise<void> {
@@ -249,9 +343,24 @@ async function clearSession(): Promise<void> {
     session = null;
     userKey = null;
     lastPersistedActive = 0;
+    persistedUnlocked = null;
     await browser.storage.session.remove(SESSION_KEY);
     await browser.storage.local.remove(UNLOCKED_KEY);
     await browser.alarms.clear(LOCK_ALARM).catch(() => {});
+}
+
+async function persistUnlocked(): Promise<void> {
+    if (!session || !auth || settings.lockTimeoutMinutes !== 0) return;
+    if (persistedUnlocked === session.userKey) return;
+    const encrypted = await encryptJson(session.userKey);
+    if (!encrypted) return;
+    persistedUnlocked = session.userKey;
+    await browser.storage.local.set({ [UNLOCKED_KEY]: encrypted });
+}
+
+async function dropUnlocked(): Promise<void> {
+    persistedUnlocked = null;
+    await browser.storage.local.remove(UNLOCKED_KEY);
 }
 
 function timeoutMs(): number {
@@ -276,6 +385,7 @@ async function touch(): Promise<void> {
     if (session.lastActive - lastPersistedActive > 15_000) {
         await saveSession();
     }
+    await persistUnlocked();
     await scheduleLock();
 }
 
@@ -615,7 +725,7 @@ function loginMatches(url: string): LoginMatch[] {
     const scored: { score: number; item: VaultItem; order: number }[] = [];
     session.items.forEach((item, order) => {
         if (item.type !== CipherType.Login || !item.login) return;
-        const score = bestUriScore(item.login.uris, host);
+        const score = bestUriScoreForUrl(item.login.uris, url);
         if (score > 0) scored.push({ score, item, order });
     });
     scored.sort((a, b) => b.score - a.score || a.order - b.order);
@@ -624,7 +734,7 @@ function loginMatches(url: string): LoginMatch[] {
         let bestUri: string | null = null;
         let best = 0;
         for (const uri of uris) {
-            const score = matchScore(uri, host);
+            const score = matchScoreForUrl(uri, url);
             if (score > best) {
                 best = score;
                 bestUri = uri;
@@ -693,7 +803,7 @@ function findBasicAuthMatches(url: string): Array<{
     session.items.forEach((item, order) => {
         if (item.type !== CipherType.Login || !item.login) return;
         if (!item.login.username || !item.login.password) return;
-        const score = bestUriScore(item.login.uris, host);
+        const score = bestUriScoreForUrl(item.login.uris, url);
         if (score > 0) scored.push({ score, order, item });
     });
     scored.sort((a, b) => b.score - a.score || a.order - b.order);
@@ -702,7 +812,7 @@ function findBasicAuthMatches(url: string): Array<{
         let siteUrl: string | null = null;
         let best = 0;
         for (const uri of uris) {
-            const score = matchScore(uri, host);
+            const score = matchScoreForUrl(uri, url);
             if (score > best) {
                 best = score;
                 siteUrl = uri;
@@ -783,7 +893,7 @@ async function handleUpdatePassword(
     senderUrl: string | undefined
 ): Promise<VaultSnapshot & { syncError?: string | null }> {
     const current = requireSession();
-    const host = hostOfUrl(senderUrl ?? "");
+    const pageUrl = senderUrl ?? "";
     const item = current.session.items.find(
         (entry) => entry.id === request.id
     );
@@ -793,7 +903,7 @@ async function handleUpdatePassword(
             "That login is no longer in your vault"
         );
     }
-    if (!host || bestUriScore(item.login.uris, host) < 2) {
+    if (bestUriScoreForUrl(item.login.uris, pageUrl) < 2) {
         throw new VaultError(
             "not-found",
             "That login does not match this site"
@@ -836,12 +946,11 @@ async function handleVaultReveal(
         throw new VaultError("not-found", "That item is no longer in your vault");
     }
     if (request.kind === "login") {
-        const host = hostOfUrl(senderUrl ?? "");
+        const pageUrl = senderUrl ?? "";
         if (
             !item.login ||
             item.type !== CipherType.Login ||
-            !host ||
-            bestUriScore(item.login.uris, host) <= 0
+            bestUriScoreForUrl(item.login.uris, pageUrl) <= 0
         ) {
             throw new VaultError(
                 "not-found",
@@ -874,6 +983,11 @@ async function handleVaultSettings(
         Math.min(1440, Math.round(lockTimeoutMinutes))
     );
     await saveSettings();
+    if (settings.lockTimeoutMinutes === 0) {
+        await persistUnlocked();
+    } else {
+        await dropUnlocked();
+    }
     await scheduleLock();
     return { lockTimeoutMinutes: settings.lockTimeoutMinutes };
 }
@@ -1536,6 +1650,17 @@ function registerConditionalRequest(
         );
     }
     const requestId = context.requestId ?? crypto.randomUUID();
+    const sameScope = Array.from(conditionalRequests.values()).filter(
+        (entry) =>
+            entry.tabId === context.tabId &&
+            entry.frameId === context.frameId &&
+            entry.origin === origin
+    ).length;
+    if (conditionalRequests.size >= 64 || sameScope >= 4) {
+        return Promise.reject(
+            passkeyError("NotAllowedError", "Too many passkey requests")
+        );
+    }
     const existing = conditionalRequests.get(requestId);
     if (
         existing &&

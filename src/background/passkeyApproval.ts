@@ -66,6 +66,7 @@ interface PendingEntry {
 }
 
 const pending = new Map<string, PendingEntry>();
+const MAX_PENDING_PASSKEYS = 32;
 
 function notifyPendingChanged(): void {
     browser.runtime
@@ -174,7 +175,10 @@ export function requestPasskeyApproval(
 ): Promise<PasskeyDecision> {
     const id = crypto.randomUUID();
     return new Promise((resolve) => {
-        if (options.signal?.aborted) {
+        if (
+            options.signal?.aborted ||
+            pending.size >= MAX_PENDING_PASSKEYS
+        ) {
             resolve({ approved: false });
             return;
         }

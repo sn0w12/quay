@@ -20,6 +20,7 @@ let loadingCache: Promise<FaviconCache> | null = null;
 const inFlight = new Map<string, Promise<string | null>>();
 const inlineCache = new Map<string, { dataUrl: string | null; at: number }>();
 const inlineInFlight = new Map<string, Promise<string | null>>();
+let legacyCacheCleaned = false;
 
 function attributeValue(attrs: string, name: string): string | null {
     const pattern = new RegExp(
@@ -72,9 +73,13 @@ export function extractIconHref(html: string, baseUrl: string): string | null {
 }
 
 async function loadCache(): Promise<FaviconCache> {
+    if (!legacyCacheCleaned) {
+        legacyCacheCleaned = true;
+        void browser.storage.local.remove(CACHE_KEY).catch(() => {});
+    }
     if (cache) return cache;
     if (!loadingCache) {
-        loadingCache = browser.storage.local
+        loadingCache = browser.storage.session
             .get(CACHE_KEY)
             .then((stored) => {
                 cache = (stored[CACHE_KEY] as FaviconCache | undefined) ?? {};
@@ -94,7 +99,7 @@ async function loadCache(): Promise<FaviconCache> {
 async function writeCache(origin: string, url: string | null): Promise<void> {
     const entries = await loadCache();
     entries[origin] = { url, at: Date.now() };
-    browser.storage.local.set({ [CACHE_KEY]: entries }).catch(() => {});
+    browser.storage.session.set({ [CACHE_KEY]: entries }).catch(() => {});
 }
 
 async function readHtml(response: Response): Promise<string> {

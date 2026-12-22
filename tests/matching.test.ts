@@ -5,6 +5,7 @@ import {
     faviconUrlForUri,
     hostOfUrl,
     matchScore,
+    matchScoreForUrl,
     registrableDomain,
 } from "@/lib/matching";
 
@@ -89,5 +90,26 @@ describe("URI matching", () => {
         expect(matchScore("https://a.example.com:8443", "b.example.com:8443")).toBe(
             1
         );
+    });
+
+    it("does not offer HTTPS credentials to plaintext HTTP pages", () => {
+        expect(
+            matchScoreForUrl(
+                "https://example.com/login",
+                "http://example.com/"
+            )
+        ).toBe(0);
+        expect(
+            matchScoreForUrl("example.com", "http://example.com/")
+        ).toBe(0);
+        expect(
+            matchScoreForUrl("http://example.com", "https://example.com/")
+        ).toBe(3);
+        expect(
+            matchScoreForUrl("https://example.com", "https://example.com/")
+        ).toBe(3);
+        expect(
+            matchScoreForUrl("https://example.com", "http://127.0.0.1/")
+        ).toBe(0);
     });
 });
