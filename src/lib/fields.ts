@@ -116,6 +116,13 @@ export function autocompleteTokens(el: Element): string[] {
         .filter(Boolean);
 }
 
+export function isAutocompleteDisabled(el: HTMLInputElement): boolean {
+    const tokens = autocompleteTokens(el);
+    if (tokens.length > 0) return tokens.includes("off");
+    const form = el.form ?? el.closest("form");
+    return Boolean(form && autocompleteTokens(form).includes("off"));
+}
+
 function labelText(el: HTMLInputElement): string {
     const parts: string[] = [];
     if (el.labels) {
@@ -376,6 +383,7 @@ export function supportsConditionalWebAuthn(el: Element): boolean {
 export function detectField(el: Element): DetectedField | null {
     if (!(el instanceof HTMLInputElement)) return null;
     if (!isFillableInput(el) || !isVisible(el)) return null;
+    if (isAutocompleteDisabled(el)) return null;
     const type = (el.getAttribute("type") ?? "text").toLowerCase();
     if (type === "password") {
         const scope = getScope(el);

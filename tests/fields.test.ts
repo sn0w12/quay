@@ -147,6 +147,50 @@ describe("login field detection", () => {
         expect(login.value).toBe("new-user@example.com");
     });
 
+    it("ignores fields with autocomplete off", () => {
+        document.body.innerHTML = `
+            <form>
+                <input name="email" type="email" autocomplete="off" />
+                <input name="password" type="password" autocomplete="off" />
+            </form>
+            <form autocomplete="off">
+                <input id="inherited" name="username" />
+                <input id="inherited-password" type="password" />
+                <input id="override" name="username" autocomplete="username" />
+            </form>
+            <form>
+                <input id="form-off-password" type="password" />
+            </form>
+        `;
+        const email = document.querySelector<HTMLInputElement>(
+            'input[name="email"]'
+        )!;
+        const password = document.querySelector<HTMLInputElement>(
+            'input[name="password"]'
+        )!;
+        const inherited = document.getElementById(
+            "inherited"
+        ) as HTMLInputElement;
+        const inheritedPassword = document.getElementById(
+            "inherited-password"
+        ) as HTMLInputElement;
+        const override = document.getElementById(
+            "override"
+        ) as HTMLInputElement;
+        const formOffPassword = document.getElementById(
+            "form-off-password"
+        ) as HTMLInputElement;
+        expect(detectField(email)).toBeNull();
+        expect(detectField(password)).toBeNull();
+        expect(detectField(inherited)).toBeNull();
+        expect(detectField(inheritedPassword)).toBeNull();
+        expect(detectField(override)).toEqual({ kind: "username" });
+        expect(detectField(formOffPassword)).toEqual({
+            kind: "password",
+            newPassword: false,
+        });
+    });
+
     it("ignores search and hidden inputs", () => {
         document.body.innerHTML = `
             <form>
