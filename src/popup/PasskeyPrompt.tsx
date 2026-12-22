@@ -11,6 +11,8 @@ import { Spinner } from "@/ui/components/spinner";
 import { Favicon } from "@/ui/favicon";
 import { PasswordField } from "@/ui/password-field";
 
+import { PROMPT_PAGE_WRAPPER } from "./shared";
+
 interface MessageResponse<T> {
     ok?: boolean;
     data?: T;
@@ -178,7 +180,7 @@ export function PasskeyPrompt(props: { id?: string }) {
     }
 
     return (
-        <div class="flex w-full flex-col gap-4 p-5">
+        <div class={PROMPT_PAGE_WRAPPER}>
             <Show
                 when={data()}
                 fallback={
@@ -192,15 +194,13 @@ export function PasskeyPrompt(props: { id?: string }) {
                         when={!current().locked}
                         fallback={
                             <form
-                                class="flex flex-col gap-4"
+                                class="flex flex-col gap-2"
                                 onSubmit={(event) => {
                                     event.preventDefault();
                                     void unlock();
                                 }}
                             >
-                                <h1>
-                                    Unlock vault
-                                </h1>
+                                <h1>Unlock vault</h1>
                                 <PasswordField
                                     label="Master password"
                                     name="password"
@@ -240,7 +240,7 @@ export function PasskeyPrompt(props: { id?: string }) {
                             </form>
                         }
                     >
-                        <div class="flex flex-col gap-4">
+                        <div class="flex flex-col gap-2">
                             <h1>
                                 {current().mode === "create"
                                     ? "Create passkey"

@@ -15,7 +15,12 @@ import { Input } from "@/ui/components/input";
 import { Spinner } from "@/ui/components/spinner";
 import { PasswordField } from "@/ui/password-field";
 
-import { errorMessage, hostLabel, type VaultData } from "./shared";
+import {
+    errorMessage,
+    hostLabel,
+    PROMPT_PAGE_WRAPPER,
+    type VaultData,
+} from "./shared";
 
 interface Credentials {
     serverUrl: string;
@@ -127,7 +132,7 @@ export function AuthView(props: AuthViewProps) {
     }
 
     return (
-        <div class="flex w-full flex-col gap-4 p-5">
+        <div class={PROMPT_PAGE_WRAPPER}>
             <Show when={props.mode === "locked" || challenge()}>
                 <h1>
                     {challenge() ? "Two-factor authentication" : "Unlock vault"}
@@ -138,7 +143,7 @@ export function AuthView(props: AuthViewProps) {
                 when={challenge()}
                 fallback={
                     <form
-                        class="flex flex-col gap-3"
+                        class="flex flex-col gap-2"
                         onSubmit={(event) => {
                             event.preventDefault();
                             submitCredentials();
@@ -223,7 +228,7 @@ export function AuthView(props: AuthViewProps) {
                 }
             >
                 <form
-                    class="flex flex-col gap-3"
+                    class="flex flex-col gap-2"
                     onSubmit={(event) => {
                         event.preventDefault();
                         submitCode();

@@ -7,6 +7,8 @@ import { Button } from "@/ui/components/button";
 import { ScrollArea } from "@/ui/components/scroll-area";
 import { Favicon } from "@/ui/favicon";
 
+import { PROMPT_PAGE_WRAPPER } from "./shared";
+
 interface MessageResponse<T> {
     ok?: boolean;
     data?: T;
@@ -74,10 +76,7 @@ export function BasicAuthPrompt(props: { id?: string }) {
     }
 
     return (
-        <div
-            class="flex w-full flex-col gap-4 p-5"
-            data-slot="basic-auth-prompt"
-        >
+        <div class={PROMPT_PAGE_WRAPPER} data-slot="basic-auth-prompt">
             <Show
                 when={data()}
                 fallback={
@@ -87,11 +86,9 @@ export function BasicAuthPrompt(props: { id?: string }) {
                 }
             >
                 {(current) => (
-                    <div class="flex flex-col gap-4">
+                    <div class="flex flex-col gap-2">
                         <div class="flex flex-col gap-1">
-                            <h1>
-                                Use saved login?
-                            </h1>
+                            <h1>Use saved login?</h1>
                             <p class="text-xs text-muted-foreground">
                                 {current().host} is requesting HTTP Basic
                                 authentication.
