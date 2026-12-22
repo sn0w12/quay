@@ -50,7 +50,11 @@ export type VaultRequest =
           password: string;
       }
     | { type: "vault.deletePasskey"; id: string; credentialId: string }
-    | { type: "vault.matches"; url: string; kind: "login" | "identity" }
+    | {
+          type: "vault.matches";
+          url: string;
+          kind: "login" | "identity" | "card";
+      }
     | { type: "vault.settings"; lockTimeoutMinutes: number };
 
 export type VaultResponse<T = unknown> =

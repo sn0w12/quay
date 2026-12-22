@@ -38,6 +38,7 @@ import {
 import type { VaultRequest, VaultResponse, VaultStatus } from "@/lib/messages";
 import {
     CipherType,
+    type CardMatch,
     type Folder,
     type IdentityMatch,
     type ItemInput,
@@ -598,10 +599,14 @@ async function saveItem(
     const current = requireSession();
     const name = input.name.trim();
     if (!name) throw new VaultError("invalid-name", "Give this item a name");
-    if (input.type !== CipherType.Login && input.type !== CipherType.Identity) {
+    if (
+        input.type !== CipherType.Login &&
+        input.type !== CipherType.Card &&
+        input.type !== CipherType.Identity
+    ) {
         throw new VaultError(
             "invalid-type",
-            "Only login and identity items are supported"
+            "Only login, card, and identity items are supported"
         );
     }
     const existing = input.id
@@ -706,6 +711,24 @@ function identityMatches(): IdentityMatch[] {
             id: item.id,
             name: item.name,
             identity: item.identity,
+        }));
+}
+
+function cardMatches(): CardMatch[] {
+    if (!session) return [];
+    return session.items
+        .filter(
+            (
+                item
+            ): item is VaultItem & {
+                card: NonNullable<VaultItem["card"]>;
+            } => item.type === CipherType.Card && item.card !== null
+        )
+        .slice(0, MAX_MATCHES)
+        .map((item) => ({
+            id: item.id,
+            name: item.name,
+            card: item.card,
         }));
 }
 
@@ -841,12 +864,12 @@ async function handleUpdatePassword(
 
 async function handleVaultMatches(
     request: Extract<VaultRequest, { type: "vault.matches" }>
-): Promise<LoginMatch[] | IdentityMatch[]> {
+): Promise<LoginMatch[] | IdentityMatch[] | CardMatch[]> {
     if (!session) return [];
     await touch();
-    return request.kind === "login"
-        ? loginMatches(request.url)
-        : identityMatches();
+    if (request.kind === "login") return loginMatches(request.url);
+    if (request.kind === "card") return cardMatches();
+    return identityMatches();
 }
 
 async function handleVaultSettings(

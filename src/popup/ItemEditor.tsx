@@ -1,10 +1,12 @@
 import { TriangleAlert } from "lucide";
 import { For, Show, createMemo, createSignal } from "solid-js";
 
+import { formatCardNumber } from "@/lib/cards";
 import { DEFAULT_GENERATOR_OPTIONS, generatePassword } from "@/lib/generator";
 import { sendVaultRequest } from "@/lib/messages";
 import {
     CipherType,
+    type CardData,
     type Folder,
     type IdentityData,
     type ItemInput,
@@ -56,6 +58,28 @@ const IDENTITY_FIELDS: IdentityFieldConfig[] = [
     { key: "country", label: "Country", autocomplete: "country-name" },
     { key: "username", label: "Username", autocomplete: "username" },
 ];
+
+function emptyCard(): CardData {
+    return {
+        cardholderName: "",
+        brand: "",
+        number: "",
+        expMonth: "",
+        expYear: "",
+        code: "",
+    };
+}
+
+function initialCard(item: VaultItem | null): CardData {
+    return { ...emptyCard(), ...item?.card };
+}
+
+function parseItemType(value: string | null): number | null {
+    if (value === String(CipherType.Login)) return CipherType.Login;
+    if (value === String(CipherType.Card)) return CipherType.Card;
+    if (value === String(CipherType.Identity)) return CipherType.Identity;
+    return null;
+}
 
 function emptyIdentity(): IdentityData {
     return {
@@ -111,6 +135,7 @@ export function ItemEditor(props: ItemEditorProps) {
     const [notes, setNotes] = createSignal(initial?.notes ?? "");
     const [folderId, setFolderId] = createSignal(initial?.folderId ?? "none");
     const [favorite, setFavorite] = createSignal(initialFavorite(initial));
+    const [card, setCard] = createSignal<CardData>(initialCard(initial));
     const [identity, setIdentity] = createSignal<IdentityData>({
         ...emptyIdentity(),
         ...initial?.identity,
@@ -128,6 +153,10 @@ export function ItemEditor(props: ItemEditorProps) {
 
     function updateIdentity(key: keyof IdentityData, value: string) {
         setIdentity((previous) => ({ ...previous, [key]: value }));
+    }
+
+    function updateCard(key: keyof CardData, value: string) {
+        setCard((previous) => ({ ...previous, [key]: value }));
     }
 
     function cancel() {
@@ -168,7 +197,9 @@ export function ItemEditor(props: ItemEditorProps) {
             folderId: folderId() === "none" ? null : folderId(),
             ...(currentType === CipherType.Login
                 ? { login }
-                : { identity: identity() }),
+                : currentType === CipherType.Card
+                  ? { card: card() }
+                  : { identity: identity() }),
         };
         setSaving(true);
         props.onBusyChange?.(true);
@@ -193,17 +224,17 @@ export function ItemEditor(props: ItemEditorProps) {
                 <Tabs
                     value={String(type())}
                     onValueChange={(value) => {
-                        if (value === String(CipherType.Login)) {
-                            setType(CipherType.Login);
-                        } else if (value === String(CipherType.Identity)) {
-                            setType(CipherType.Identity);
-                        }
+                        const next = parseItemType(value);
+                        if (next !== null) setType(next);
                     }}
                 >
                     <TabsList class="w-full" aria-label="Item type">
                         <TabsIndicator />
                         <TabsTab value="1" class="flex-1">
                             Login
+                        </TabsTab>
+                        <TabsTab value="3" class="flex-1">
+                            Card
                         </TabsTab>
                         <TabsTab value="4" class="flex-1">
                             Identity
@@ -275,6 +306,90 @@ export function ItemEditor(props: ItemEditorProps) {
                             class="font-mono text-xs"
                         />
                     </Field>
+                </Show>
+
+                <Show when={type() === CipherType.Card}>
+                    <div class="grid grid-cols-2 gap-x-2.5 gap-y-2">
+                        <Field name="cardholderName" class="col-span-2">
+                            <FieldLabel>Cardholder name</FieldLabel>
+                            <Input
+                                value={card().cardholderName}
+                                onValueChange={(value) =>
+                                    updateCard("cardholderName", value)
+                                }
+                                autocomplete="cc-name"
+                            />
+                        </Field>
+                        <Field name="number" class="col-span-2">
+                            <FieldLabel>Card number</FieldLabel>
+                            <Input
+                                value={card().number}
+                                onValueChange={(value) =>
+                                    updateCard(
+                                        "number",
+                                        formatCardNumber(value)
+                                    )
+                                }
+                                autocomplete="cc-number"
+                                placeholder="1234 5678 9012 3456"
+                                inputmode="numeric"
+                                class="font-mono"
+                            />
+                        </Field>
+                        <Field name="brand">
+                            <FieldLabel>Brand</FieldLabel>
+                            <Input
+                                value={card().brand}
+                                onValueChange={(value) =>
+                                    updateCard("brand", value)
+                                }
+                                autocomplete="off"
+                                placeholder="Visa"
+                            />
+                        </Field>
+                        <Field name="code">
+                            <FieldLabel>Security code</FieldLabel>
+                            <Input
+                                value={card().code}
+                                onValueChange={(value) =>
+                                    updateCard(
+                                        "code",
+                                        value.replace(/\D/g, "").slice(0, 4)
+                                    )
+                                }
+                                autocomplete="cc-csc"
+                                placeholder="123"
+                                inputmode="numeric"
+                                maxlength={4}
+                            />
+                        </Field>
+                        <Field name="expMonth">
+                            <FieldLabel>Expiration month</FieldLabel>
+                            <Input
+                                value={card().expMonth}
+                                onValueChange={(value) =>
+                                    updateCard("expMonth", value)
+                                }
+                                autocomplete="cc-exp-month"
+                                placeholder="MM"
+                                inputmode="numeric"
+                                maxlength={2}
+                            />
+                        </Field>
+                        <Field name="expYear">
+                            <FieldLabel>Expiration year</FieldLabel>
+                            <Input
+                                value={card().expYear}
+                                onValueChange={(value) =>
+                                    updateCard("expYear", value)
+                                }
+                                autocomplete="cc-exp-year"
+                                placeholder="YYYY"
+                                inputmode="numeric"
+                                maxlength={4}
+                            />
+                        </Field>
+                    </div>
                 </Show>
 
                 <Show when={type() === CipherType.Identity}>

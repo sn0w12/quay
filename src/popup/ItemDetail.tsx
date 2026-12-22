@@ -1,6 +1,7 @@
 import { Pencil, Trash2, TriangleAlert } from "lucide";
 import { For, Show, createMemo, createSignal } from "solid-js";
 
+import { cardExpiration, maskCardCode, maskCardNumber } from "@/lib/cards";
 import { sendVaultRequest } from "@/lib/messages";
 import {
     CipherType,
@@ -54,6 +55,8 @@ interface ItemDetailProps {
 
 export function ItemDetail(props: ItemDetailProps) {
     const [showPassword, setShowPassword] = createSignal(false);
+    const [showCardNumber, setShowCardNumber] = createSignal(false);
+    const [showCardCode, setShowCardCode] = createSignal(false);
     const [deleteOpen, setDeleteOpen] = createSignal(false);
     const [deleteError, setDeleteError] = createSignal<string | null>(null);
     const [deletePasskey, setDeletePasskey] =
@@ -77,6 +80,10 @@ export function ItemDetail(props: ItemDetailProps) {
             : []
     );
 
+    const card = createMemo(() =>
+        props.item.type === CipherType.Card ? props.item.card : null
+    );
+
     const rows = createMemo<DetailRow[]>(() => {
         const item = props.item;
         if (item.type === CipherType.Login && item.login) {
@@ -86,6 +93,16 @@ export function ItemDetail(props: ItemDetailProps) {
             }
             if (item.notes) list.push({ label: "Notes", value: item.notes });
             return list;
+        }
+        if (item.type === CipherType.Card && item.card) {
+            const card = item.card;
+            const candidates: DetailRow[] = [
+                { label: "Cardholder name", value: card.cardholderName },
+                { label: "Brand", value: card.brand },
+                { label: "Expiration", value: cardExpiration(card) },
+                { label: "Notes", value: item.notes },
+            ];
+            return candidates.filter((row) => row.value.trim().length > 0);
         }
         if (item.type === CipherType.Identity && item.identity) {
             const identity = item.identity;
@@ -229,6 +246,86 @@ export function ItemDetail(props: ItemDetailProps) {
                             />
                         </div>
                     </div>
+                </Show>
+
+                <Show when={card()?.number}>
+                    {(number) => (
+                        <div class="flex items-center justify-between gap-2 py-2">
+                            <div class="flex min-w-0 flex-1 flex-col gap-0.5">
+                                <span class="text-xs text-muted-foreground">
+                                    Card number
+                                </span>
+                                <span
+                                    class="font-mono text-sm break-all"
+                                    data-slot="card-number-value"
+                                >
+                                    {showCardNumber()
+                                        ? number()
+                                        : maskCardNumber(number())}
+                                </span>
+                            </div>
+                            <div class="flex shrink-0 items-center gap-0.5">
+                                <Button
+                                    variant="ghost"
+                                    size="xs"
+                                    aria-label={
+                                        showCardNumber()
+                                            ? "Hide card number"
+                                            : "Show card number"
+                                    }
+                                    onClick={() =>
+                                        setShowCardNumber((visible) => !visible)
+                                    }
+                                >
+                                    {showCardNumber() ? "Hide" : "Show"}
+                                </Button>
+                                <CopyButton
+                                    value={number()}
+                                    label="Copy card number"
+                                />
+                            </div>
+                        </div>
+                    )}
+                </Show>
+
+                <Show when={card()?.code}>
+                    {(code) => (
+                        <div class="flex items-center justify-between gap-2 py-2">
+                            <div class="flex min-w-0 flex-1 flex-col gap-0.5">
+                                <span class="text-xs text-muted-foreground">
+                                    Security code
+                                </span>
+                                <span
+                                    class="font-mono text-sm break-all"
+                                    data-slot="card-code-value"
+                                >
+                                    {showCardCode()
+                                        ? code()
+                                        : maskCardCode(code())}
+                                </span>
+                            </div>
+                            <div class="flex shrink-0 items-center gap-0.5">
+                                <Button
+                                    variant="ghost"
+                                    size="xs"
+                                    aria-label={
+                                        showCardCode()
+                                            ? "Hide security code"
+                                            : "Show security code"
+                                    }
+                                    onClick={() =>
+                                        setShowCardCode((visible) => !visible)
+                                    }
+                                >
+                                    {showCardCode() ? "Hide" : "Show"}
+                                </Button>
+                                <CopyButton
+                                    value={code()}
+                                    label="Copy security code"
+                                />
+                            </div>
+                        </div>
+                    )}
                 </Show>
 
                 <Show when={uris().length > 0}>

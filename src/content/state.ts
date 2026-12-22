@@ -1,6 +1,6 @@
 import type { Accessor } from "solid-js";
 
-import type { IdentityMatch, LoginMatch } from "@/lib/types";
+import type { CardMatch, IdentityMatch, LoginMatch } from "@/lib/types";
 
 export interface PasskeyMenuMatch {
     requestId: string;
@@ -14,8 +14,8 @@ export interface PasskeyMenuMatch {
 
 export interface MenuState {
     anchor: HTMLInputElement;
-    kind: "login" | "identity" | "new-password";
-    matches: LoginMatch[] | IdentityMatch[];
+    kind: "login" | "identity" | "card" | "new-password";
+    matches: LoginMatch[] | IdentityMatch[] | CardMatch[];
     passkeys?: PasskeyMenuMatch[];
 }
 

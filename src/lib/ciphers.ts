@@ -8,10 +8,12 @@ import {
 } from "./crypto";
 import {
     CipherType,
+    type CardData,
     type Folder,
     type IdentityData,
     type ItemInput,
     type LoginData,
+    type RawCard,
     type RawCipher,
     type RawFido2Credential,
     type RawFolder,
@@ -38,11 +40,29 @@ const IDENTITY_FIELDS: (keyof IdentityData)[] = [
     "country",
 ];
 
+const CARD_FIELDS: (keyof CardData)[] = [
+    "cardholderName",
+    "brand",
+    "number",
+    "expMonth",
+    "expYear",
+    "code",
+];
+
 const emptyLogin = (): LoginData => ({
     username: "",
     password: "",
     totp: "",
     uris: [],
+});
+
+const emptyCard = (): CardData => ({
+    cardholderName: "",
+    brand: "",
+    number: "",
+    expMonth: "",
+    expYear: "",
+    code: "",
 });
 
 const emptyIdentity = (): IdentityData => ({
@@ -241,6 +261,21 @@ async function decryptIdentity(
     return identity;
 }
 
+async function decryptCard(
+    itemKey: SymmetricKey,
+    rawCard: RawCard | null | undefined
+): Promise<CardData> {
+    const card = emptyCard();
+    if (!rawCard) return card;
+    for (const field of CARD_FIELDS) {
+        const encrypted = rawCard[field];
+        if (typeof encrypted === "string" && encrypted) {
+            card[field] = await decryptOptional(itemKey, encrypted);
+        }
+    }
+    return card;
+}
+
 export async function decryptCipher(
     userKey: SymmetricKey,
     raw: RawCipher,
@@ -248,8 +283,9 @@ export async function decryptCipher(
 ): Promise<VaultItem | null> {
     if (raw.deletedDate) return null;
     const isLogin = raw.type === CipherType.Login;
+    const isCard = raw.type === CipherType.Card;
     const isIdentity = raw.type === CipherType.Identity;
-    if (!isLogin && !isIdentity) return null;
+    if (!isLogin && !isCard && !isIdentity) return null;
 
     const containerKey = await containerKeyFor(userKey, raw, orgKeys);
     if (!containerKey) return null;
@@ -264,6 +300,7 @@ export async function decryptCipher(
     }
     const notes = await decryptOptional(itemKey, raw.notes);
     let login: LoginData | null = null;
+    let card: CardData | null = null;
     let identity: IdentityData | null = null;
     let passkeys: PasskeyRecord[] = [];
 
@@ -271,6 +308,8 @@ export async function decryptCipher(
         const decrypted = await decryptLogin(itemKey, raw.login);
         login = decrypted.login;
         passkeys = decrypted.passkeys;
+    } else if (isCard) {
+        card = await decryptCard(itemKey, raw.card);
     } else {
         identity = await decryptIdentity(itemKey, raw.identity);
     }
@@ -285,6 +324,7 @@ export async function decryptCipher(
         folderId: raw.folderId ?? null,
         organizationId: raw.organizationId ?? null,
         login,
+        card,
         identity,
         passkeys,
     };
@@ -334,6 +374,19 @@ function mergeLogin(
     };
 }
 
+function mergeCard(
+    existing: CardData,
+    patch: Partial<CardData> | undefined
+): CardData {
+    const merged: CardData = { ...existing };
+    if (!patch) return merged;
+    for (const field of CARD_FIELDS) {
+        const value = patch[field];
+        if (value !== undefined) merged[field] = value;
+    }
+    return merged;
+}
+
 function mergeIdentity(
     existing: IdentityData,
     patch: Partial<IdentityData> | undefined
@@ -363,6 +416,10 @@ export function mergeItemInput(
             sameType && input.type === CipherType.Login
                 ? mergeLogin(existing.login ?? emptyLogin(), input.login)
                 : input.login,
+        card:
+            sameType && input.type === CipherType.Card
+                ? mergeCard(existing.card ?? emptyCard(), input.card)
+                : input.card,
         identity:
             sameType && input.type === CipherType.Identity
                 ? mergeIdentity(
@@ -413,6 +470,16 @@ export async function encryptItemInput(
             );
         }
         payload.login = loginPayload;
+    } else if (input.type === CipherType.Card) {
+        const card = input.card ?? {};
+        const encrypted: Record<string, string | null> = {};
+        for (const field of CARD_FIELDS) {
+            const value = card[field];
+            encrypted[field] = value
+                ? await encryptField(userKey, value)
+                : null;
+        }
+        payload.card = encrypted;
     } else if (input.type === CipherType.Identity) {
         const identity = input.identity ?? {};
         const encrypted: Record<string, string | null> = {};

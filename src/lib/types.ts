@@ -11,6 +11,15 @@ export interface LoginData {
     uris: string[];
 }
 
+export interface CardData {
+    cardholderName: string;
+    brand: string;
+    number: string;
+    expMonth: string;
+    expYear: string;
+    code: string;
+}
+
 export interface IdentityData {
     firstName: string;
     middleName: string;
@@ -40,6 +49,7 @@ export interface VaultItem {
     folderId: string | null;
     organizationId?: string | null;
     login: LoginData | null;
+    card: CardData | null;
     identity: IdentityData | null;
     passkeys?: PasskeyRecord[];
 }
@@ -58,6 +68,7 @@ export interface ItemInput {
     reprompt?: number;
     folderId?: string | null;
     login?: Partial<LoginData>;
+    card?: Partial<CardData>;
     identity?: Partial<IdentityData>;
     passkeys?: PasskeyRecord[];
 }
@@ -75,6 +86,12 @@ export interface IdentityMatch {
     id: string;
     name: string;
     identity: IdentityData;
+}
+
+export interface CardMatch {
+    id: string;
+    name: string;
+    card: CardData;
 }
 
 export interface VaultSnapshot {
@@ -109,6 +126,15 @@ export interface RawLogin {
     fido2Credentials?: RawFido2Credential[] | null;
 }
 
+export interface RawCard {
+    cardholderName?: string | null;
+    brand?: string | null;
+    number?: string | null;
+    expMonth?: string | null;
+    expYear?: string | null;
+    code?: string | null;
+}
+
 export interface RawCipher {
     id: string;
     organizationId?: string | null;
@@ -120,6 +146,7 @@ export interface RawCipher {
     reprompt?: number | null;
     key?: string | null;
     login?: RawLogin | null;
+    card?: RawCard | null;
     identity?: Record<string, string | null | undefined> | null;
     revisionDate?: string;
     deletedDate?: string | null;

@@ -1,15 +1,17 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+    detectCardKey,
     detectField,
     isPasswordUpdateContext,
     detectIdentityKey,
+    fillCard,
     fillGeneratedPassword,
     fillIdentity,
     fillLogin,
     supportsConditionalWebAuthn,
 } from "@/lib/fields";
-import type { IdentityData } from "@/lib/types";
+import type { CardData, IdentityData } from "@/lib/types";
 
 const identity: IdentityData = {
     firstName: "Ada",
@@ -297,6 +299,100 @@ describe("identity field detection", () => {
             kind: "identity",
             key: "firstName",
         });
+    });
+});
+
+describe("card field detection", () => {
+    const card: CardData = {
+        cardholderName: "Ada Lovelace",
+        brand: "Visa",
+        number: "4242 4242 4242 4242",
+        expMonth: "04",
+        expYear: "2028",
+        code: "123",
+    };
+
+    it("maps card autocomplete tokens", () => {
+        document.body.innerHTML = `
+            <form>
+                <input autocomplete="cc-name" />
+                <input autocomplete="cc-number" />
+                <input autocomplete="cc-exp-month" />
+                <input autocomplete="cc-exp-year" />
+                <input autocomplete="cc-csc" />
+                <input autocomplete="cc-type" />
+            </form>
+            <input autocomplete="cc-exp" />
+        `;
+        const inputs = Array.from(
+            document.querySelectorAll<HTMLInputElement>("input")
+        );
+        expect(inputs.map((input) => detectField(input))).toEqual([
+            { kind: "card", key: "cardholderName" },
+            { kind: "card", key: "number" },
+            { kind: "card", key: "expMonth" },
+            { kind: "card", key: "expYear" },
+            { kind: "card", key: "code" },
+            { kind: "card", key: "brand" },
+            { kind: "card", key: "expiration" },
+        ]);
+    });
+
+    it("detects labeled card fields and fills them", () => {
+        document.body.innerHTML = `
+            <form>
+                <label for="holder">Name on card</label>
+                <input id="holder" name="cardholder_name" />
+                <input name="card_number" placeholder="Card number" />
+                <input name="exp_month" placeholder="MM" />
+                <input name="exp_year" placeholder="YYYY" />
+                <input name="cvv" placeholder="CVV" />
+                <input name="card_brand" placeholder="Card type" />
+            </form>
+        `;
+        const inputs = Array.from(
+            document.querySelectorAll<HTMLInputElement>("input")
+        );
+        expect(inputs.map((input) => detectCardKey(input))).toEqual([
+            "cardholderName",
+            "number",
+            "expMonth",
+            "expYear",
+            "code",
+            "brand",
+        ]);
+        expect(detectField(inputs[1])).toEqual({
+            kind: "card",
+            key: "number",
+        });
+
+        const filled = fillCard(inputs[1], card);
+        expect(filled).toBe(6);
+        expect(inputs[0].value).toBe("Ada Lovelace");
+        expect(inputs[1].value).toBe("4242 4242 4242 4242");
+        expect(inputs[2].value).toBe("04");
+        expect(inputs[3].value).toBe("2028");
+        expect(inputs[4].value).toBe("123");
+        expect(inputs[5].value).toBe("Visa");
+    });
+
+    it("fills a combined expiration field", () => {
+        document.body.innerHTML = `
+            <form>
+                <input autocomplete="cc-number" />
+                <input placeholder="MM/YY" />
+            </form>
+        `;
+        const number = document.querySelector<HTMLInputElement>(
+            'input[autocomplete="cc-number"]'
+        )!;
+        const expiry =
+            document.querySelector<HTMLInputElement>("input[placeholder]")!;
+        expect(detectCardKey(expiry)).toBe("expiration");
+
+        fillCard(number, card);
+        expect(number.value).toBe("4242 4242 4242 4242");
+        expect(expiry.value).toBe("04/2028");
     });
 });
 

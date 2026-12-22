@@ -4,6 +4,7 @@ import { browser } from "wxt/browser";
 
 import {
     detectField,
+    fillCard,
     fillGeneratedPassword,
     fillIdentity,
     fillLogin,
@@ -13,7 +14,7 @@ import {
 } from "@/lib/fields";
 import { DEFAULT_GENERATOR_OPTIONS, generatePassword } from "@/lib/generator";
 import { sendVaultRequest } from "@/lib/messages";
-import type { IdentityMatch, LoginMatch } from "@/lib/types";
+import type { CardMatch, IdentityMatch, LoginMatch } from "@/lib/types";
 
 import type {
     MenuState,
@@ -144,6 +145,14 @@ export function installUi(): void {
                 if (match) {
                     fillLogin(state.anchor, match.username, match.password);
                 }
+            } else if (state.kind === "card") {
+                const match = (state.matches as CardMatch[]).find(
+                    (entry) => entry.id === value
+                );
+                if (match) {
+                    fillCard(state.anchor, match.card);
+                    state.anchor.focus({ preventScroll: true });
+                }
             } else {
                 const match = (state.matches as IdentityMatch[]).find(
                     (entry) => entry.id === value
@@ -207,12 +216,18 @@ export function installUi(): void {
     }
 
     async function resolveMatches(detected: DetectedField): Promise<{
-        kind: "login" | "identity";
-        matches: LoginMatch[] | IdentityMatch[];
+        kind: "login" | "identity" | "card";
+        matches: LoginMatch[] | IdentityMatch[] | CardMatch[];
     } | null> {
-        let kind: "login" | "identity" =
-            detected.kind === "identity" ? "identity" : "login";
-        let matches = await sendVaultRequest<LoginMatch[] | IdentityMatch[]>({
+        let kind: "login" | "identity" | "card" =
+            detected.kind === "identity"
+                ? "identity"
+                : detected.kind === "card"
+                  ? "card"
+                  : "login";
+        let matches = await sendVaultRequest<
+            LoginMatch[] | IdentityMatch[] | CardMatch[]
+        >({
             type: "vault.matches",
             url: location.href,
             kind,

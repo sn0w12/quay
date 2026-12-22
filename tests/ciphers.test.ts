@@ -63,7 +63,7 @@ describe("cipher encryption", () => {
             id: "shared",
             organizationId: "org-1",
         });
-        const card = await makeRawCipher({ id: "card", type: CipherType.Card });
+        const note = await makeRawCipher({ id: "note", type: 2 });
         const broken = await makeRawCipher({
             id: "broken",
             name: "2.bad|data|mac",
@@ -73,7 +73,7 @@ describe("cipher encryption", () => {
             login,
             deleted,
             shared,
-            card,
+            note,
             broken,
         ]);
         expect(items).toHaveLength(1);
@@ -185,6 +185,60 @@ describe("cipher encryption", () => {
                 uris: ["https://dash.cloudflare.com"],
             },
         });
+    });
+
+    it("decrypts card ciphers", async () => {
+        const raw: RawCipher = {
+            id: "card-1",
+            type: CipherType.Card,
+            name: await encryptString(userKey, "Travel card"),
+            card: {
+                cardholderName: await encryptString(userKey, "Ada Lovelace"),
+                brand: await encryptString(userKey, "Visa"),
+                number: await encryptString(userKey, "4242 4242 4242 4242"),
+                expMonth: await encryptString(userKey, "04"),
+                expYear: await encryptString(userKey, "2028"),
+                code: await encryptString(userKey, "123"),
+            },
+        };
+        const [item] = await decryptCiphers(userKey, [raw]);
+        expect(item.type).toBe(CipherType.Card);
+        expect(item.login).toBeNull();
+        expect(item.identity).toBeNull();
+        expect(item.card).toEqual({
+            cardholderName: "Ada Lovelace",
+            brand: "Visa",
+            number: "4242 4242 4242 4242",
+            expMonth: "04",
+            expYear: "2028",
+            code: "123",
+        });
+    });
+
+    it("encrypts card fields and nulls empty ones", async () => {
+        const payload = await encryptItemInput(userKey, {
+            type: CipherType.Card,
+            name: "Travel card",
+            card: {
+                cardholderName: "Ada Lovelace",
+                brand: "Visa",
+                number: "4242 4242 4242 4242",
+                expMonth: "04",
+                expYear: "2028",
+                code: "",
+            },
+        });
+        const card = payload.card as Record<string, string | null>;
+        expect(await decryptString(userKey, card.cardholderName!)).toBe(
+            "Ada Lovelace"
+        );
+        expect(await decryptString(userKey, card.brand!)).toBe("Visa");
+        expect(await decryptString(userKey, card.number!)).toBe(
+            "4242 4242 4242 4242"
+        );
+        expect(await decryptString(userKey, card.expMonth!)).toBe("04");
+        expect(await decryptString(userKey, card.expYear!)).toBe("2028");
+        expect(card.code).toBeNull();
     });
 
     it("decrypts identity ciphers", async () => {
@@ -304,6 +358,7 @@ describe("cipher encryption", () => {
                 totp: "JBSWY3DPEHPK3PXP",
                 uris: ["https://github.com/login"],
             },
+            card: null,
             identity: null,
         };
 
@@ -344,6 +399,52 @@ describe("cipher encryption", () => {
             folderId: null,
             login: { username: "", password: "", totp: "", uris: [] },
         });
+    });
+
+    it("preserves omitted card fields and applies explicit ones", () => {
+        const existing: VaultItem = {
+            id: "card-1",
+            type: CipherType.Card,
+            name: "Travel card",
+            notes: "No foreign fees",
+            favorite: true,
+            reprompt: 0,
+            folderId: null,
+            login: null,
+            card: {
+                cardholderName: "Ada Lovelace",
+                brand: "Visa",
+                number: "4242 4242 4242 4242",
+                expMonth: "04",
+                expYear: "2028",
+                code: "123",
+            },
+            identity: null,
+        };
+
+        const merged = mergeItemInput(existing, {
+            id: "card-1",
+            type: CipherType.Card,
+            name: "Travel card",
+            card: { code: "999" },
+        });
+        expect(merged.card).toEqual({
+            cardholderName: "Ada Lovelace",
+            brand: "Visa",
+            number: "4242 4242 4242 4242",
+            expMonth: "04",
+            expYear: "2028",
+            code: "999",
+        });
+
+        const cleared = mergeItemInput(existing, {
+            id: "card-1",
+            type: CipherType.Card,
+            name: "Travel card",
+            card: { code: "" },
+        });
+        expect(cleared.card?.code).toBe("");
+        expect(cleared.card?.number).toBe("4242 4242 4242 4242");
     });
 
     it("decrypts folders and skips broken names", async () => {

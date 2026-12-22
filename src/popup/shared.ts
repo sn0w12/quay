@@ -1,5 +1,6 @@
 import { browser } from "wxt/browser";
 
+import { cardSummary } from "@/lib/cards";
 import { faviconUrlForUri } from "@/lib/matching";
 import { CipherType, type VaultItem, type VaultSnapshot } from "@/lib/types";
 
@@ -44,6 +45,9 @@ export function sortItems(items: VaultItem[]): VaultItem[] {
 
 export function itemSubtitle(item: VaultItem): string {
     if (item.type === CipherType.Login) return item.login?.username ?? "";
+    if (item.type === CipherType.Card) {
+        return item.card ? cardSummary(item.card) : "";
+    }
     if (item.type === CipherType.Identity) {
         const identity = item.identity;
         if (!identity) return "";
@@ -105,6 +109,16 @@ export function itemMatches(item: VaultItem, query: string): boolean {
     const haystack: string[] = [item.name, item.notes];
     if (item.login) {
         haystack.push(item.login.username, ...item.login.uris);
+    }
+    if (item.card) {
+        haystack.push(
+            item.card.cardholderName,
+            item.card.brand,
+            item.card.number,
+            item.card.expMonth,
+            item.card.expYear,
+            item.card.code
+        );
     }
     if (item.identity) {
         haystack.push(

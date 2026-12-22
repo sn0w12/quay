@@ -1,4 +1,5 @@
-import type { IdentityData } from "./types";
+import { cardExpiration } from "./cards";
+import type { CardData, IdentityData } from "./types";
 
 export type IdentityKey =
     | "firstName"
@@ -17,10 +18,20 @@ export type IdentityKey =
     | "postalCode"
     | "country";
 
+export type CardKey =
+    | "cardholderName"
+    | "brand"
+    | "number"
+    | "expMonth"
+    | "expYear"
+    | "expiration"
+    | "code";
+
 export type DetectedField =
     | { kind: "username" }
     | { kind: "password"; newPassword: boolean }
-    | { kind: "identity"; key: IdentityKey | null };
+    | { kind: "identity"; key: IdentityKey | null }
+    | { kind: "card"; key: CardKey };
 
 const NON_FILLABLE_TYPES = new Set([
     "hidden",
@@ -59,11 +70,24 @@ const IDENTITY_AVOID_TOKENS = new Set([
     "cc-name",
     "cc-number",
     "cc-exp",
+    "cc-exp-month",
+    "cc-exp-year",
     "cc-csc",
+    "cc-type",
     "bday",
     "current-password",
     "new-password",
 ]);
+
+const CARD_AUTOCOMPLETE: Record<string, CardKey> = {
+    "cc-name": "cardholderName",
+    "cc-type": "brand",
+    "cc-number": "number",
+    "cc-exp-month": "expMonth",
+    "cc-exp-year": "expYear",
+    "cc-exp": "expiration",
+    "cc-csc": "code",
+};
 
 const SIGNUP_HINT =
     /\b(sign[\s-]?up|register|registration|create[\s-]?(an?[\s-]?)?account|new[\s-]?account|reset[\s-]?password|change[\s-]?password|forgot[\s-]?password|onboarding)\b/i;
@@ -204,6 +228,110 @@ export function detectIdentityKey(el: HTMLInputElement): IdentityKey | null {
     }
     if (/\b(country|nation)\b/.test(text)) return "country";
     if (/\b(full[\s_-]*name|your[\s_-]*name)\b/.test(text)) return "fullName";
+    return null;
+}
+
+const CARD_CONTEXT_HINT =
+    /\b(cc|card(?:[\s]?number)?|credit|cardholder|card[\s]?holder|cvv|cvc|csc|security[\s]?code)\b/;
+
+function localCardScope(el: HTMLInputElement): ParentNode {
+    return (
+        el.closest("form, fieldset, [role='form'], [role='dialog'], section") ??
+        el.parentElement?.parentElement ??
+        el.parentElement ??
+        rootOf(el)
+    );
+}
+
+function hasCardContext(el: HTMLInputElement): boolean {
+    const scope = localCardScope(el);
+    for (const input of queryAll<HTMLInputElement>(scope, "input")) {
+        const tokens = autocompleteTokens(input);
+        if (tokens.some((token) => token in CARD_AUTOCOMPLETE)) return true;
+        const text = fieldText(input).replace(/[_-]+/g, " ");
+        if (CARD_CONTEXT_HINT.test(text)) return true;
+    }
+    return false;
+}
+
+function mentionsMonthAndYear(value: string): boolean {
+    return /\bmm\b/.test(value) && /\byy\b/.test(value);
+}
+
+function cardholderField(text: string): boolean {
+    return /\b(card[\s]?holder(?:[\s]?name)?|name[\s]?on[\s]?card|cc[\s]?name)\b/.test(
+        text
+    );
+}
+
+function cardNumberField(text: string): boolean {
+    return /\b(card[\s]?number|credit[\s]?card[\s]?number|cc[\s]?number|ccnum|cardnum|card[\s]?num)\b/.test(
+        text
+    );
+}
+
+function cardCodeField(text: string): boolean {
+    return /\b(cvv2?|cvc2?|csc|cid|card[\s]?(?:security|verification)[\s]?code|security[\s]?code|card[\s]?code)\b/.test(
+        text
+    );
+}
+
+function cardMonthField(text: string, placeholder: string): boolean {
+    return (
+        /\bmonth\b/.test(text) ||
+        placeholder.trim() === "mm" ||
+        (/\bmm\b/.test(text) && !/\byy\b/.test(text))
+    );
+}
+
+function cardYearField(text: string, placeholder: string): boolean {
+    const trimmed = placeholder.trim();
+    return (
+        /\byear\b/.test(text) ||
+        trimmed === "yy" ||
+        trimmed === "yyyy" ||
+        (/\b(?:yy|yyyy)\b/.test(text) && !/\bmm\b/.test(text))
+    );
+}
+
+function cardExpirationField(text: string, placeholder: string): boolean {
+    const trimmed = placeholder.trim();
+    return (
+        /\b(exp(?:iry|iration)?(?:[\s]?(?:date|month|year))?|valid[\s]?(?:thru|until|to))\b/.test(
+            text
+        ) ||
+        trimmed.startsWith("mm") ||
+        trimmed.startsWith("exp")
+    );
+}
+
+function cardBrandField(text: string): boolean {
+    return /\b(card[\s]?(?:type|brand|issuer)|cc[\s]?type|brand)\b/.test(text);
+}
+
+export function detectCardKey(el: HTMLInputElement): CardKey | null {
+    if (!isFillableInput(el)) return null;
+    const tokens = autocompleteTokens(el);
+    for (const token of tokens) {
+        const key = CARD_AUTOCOMPLETE[token];
+        if (key) return key;
+    }
+    const type = (el.getAttribute("type") ?? "text").toLowerCase();
+    if (type !== "text" && type !== "tel" && type !== "number") return null;
+    const text = fieldText(el).replace(/[_-]+/g, " ");
+    if (!text) return null;
+    if (cardholderField(text)) return "cardholderName";
+    if (cardNumberField(text)) return "number";
+    if (cardCodeField(text)) return "code";
+    if (!hasCardContext(el)) return null;
+    const placeholder = (el.getAttribute("placeholder") ?? "").toLowerCase();
+    if (mentionsMonthAndYear(text) || mentionsMonthAndYear(placeholder)) {
+        return "expiration";
+    }
+    if (cardMonthField(text, placeholder)) return "expMonth";
+    if (cardYearField(text, placeholder)) return "expYear";
+    if (cardExpirationField(text, placeholder)) return "expiration";
+    if (cardBrandField(text)) return "brand";
     return null;
 }
 
@@ -386,9 +514,7 @@ function detectPasswordField(el: HTMLInputElement): DetectedField {
     const tokens = autocompleteTokens(el);
     const newPassword =
         tokens.includes("new-password") ||
-        (tokens.includes("current-password")
-            ? false
-            : passwords.length >= 2) ||
+        (tokens.includes("current-password") ? false : passwords.length >= 2) ||
         (tokens.includes("current-password")
             ? false
             : looksLikeSignup(scope, el));
@@ -432,6 +558,8 @@ function detectNonPasswordField(el: HTMLInputElement): DetectedField | null {
         if (signup) return null;
         return isLoginIdentifierField(el) ? { kind: "username" } : null;
     }
+    const cardKey = detectCardKey(el);
+    if (cardKey) return { kind: "card", key: cardKey };
     const tokens = autocompleteTokens(el);
     if (tokens.some((token) => IDENTITY_AVOID_TOKENS.has(token))) return null;
     const identityKey = detectIdentityKey(el);
@@ -643,6 +771,30 @@ export function fillIdentity(identity: IdentityData): number {
         const key = detectIdentityKey(input);
         if (!key) continue;
         const value = identityValue(identity, key);
+        if (!value) continue;
+        fillInputValue(input, value);
+        filled++;
+    }
+    return filled;
+}
+
+export function fillCard(focused: HTMLInputElement, card: CardData): number {
+    const scope = getScope(focused);
+    const values: Record<CardKey, string> = {
+        cardholderName: card.cardholderName,
+        brand: card.brand,
+        number: card.number,
+        expMonth: card.expMonth,
+        expYear: card.expYear,
+        expiration: cardExpiration(card),
+        code: card.code,
+    };
+    let filled = 0;
+    for (const input of queryAll<HTMLInputElement>(scope, "input")) {
+        if (!isFillableInput(input) || !isVisible(input)) continue;
+        const key = detectCardKey(input);
+        if (!key) continue;
+        const value = values[key];
         if (!value) continue;
         fillInputValue(input, value);
         filled++;

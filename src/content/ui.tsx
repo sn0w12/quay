@@ -1,8 +1,9 @@
 import { Fingerprint, WandSparkles } from "lucide";
 import { For, Show, createEffect, createMemo, createSignal } from "solid-js";
 
+import { cardSummary } from "@/lib/cards";
 import { faviconUrlForUri } from "@/lib/matching";
-import type { IdentityMatch, LoginMatch } from "@/lib/types";
+import type { CardMatch, IdentityMatch, LoginMatch } from "@/lib/types";
 import { Icon } from "@/ui/components/icon";
 import { ScrollArea } from "@/ui/components/scroll-area";
 import { Favicon } from "@/ui/favicon";
@@ -380,6 +381,16 @@ export function ContentUi(props: ContentUiProps) {
                     subtitle: match.username,
                     faviconUrl: match.faviconUrl ?? null,
                     siteUrl: match.siteUrl ?? null,
+                })),
+            ];
+        }
+        if (current.kind === "card") {
+            return [
+                ...passkeyRows,
+                ...(current.matches as CardMatch[]).map((match) => ({
+                    value: match.id,
+                    title: match.name,
+                    subtitle: cardSummary(match.card),
                 })),
             ];
         }
