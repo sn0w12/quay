@@ -17,7 +17,7 @@ import { GeneratorPanel } from "./Generator";
 import { ItemDetail } from "./ItemDetail";
 import { ItemEditor } from "./ItemEditor";
 import { SettingsPanel } from "./Settings";
-import { errorMessage, type VaultData } from "./shared";
+import { type VaultData } from "./shared";
 import { VaultPanel } from "./VaultPanel";
 
 type Section = "vault" | "generator" | "settings";

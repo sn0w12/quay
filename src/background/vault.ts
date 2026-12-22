@@ -770,155 +770,191 @@ function status(): VaultStatus {
     };
 }
 
+async function handleVaultLock(): Promise<VaultStatus> {
+    await lockVault();
+    return status();
+}
+
+async function handleVaultLogout(): Promise<VaultStatus> {
+    await clearSession();
+    auth = null;
+    cache = null;
+    await Promise.all([saveAuth(), saveCache()]);
+    return status();
+}
+
+async function handleVaultSync(): Promise<
+    VaultSnapshot & { syncError?: string | null }
+> {
+    requireSession();
+    await touch();
+    await syncFromServer();
+    return snapshot();
+}
+
+async function handleVaultList(): Promise<
+    VaultSnapshot & { syncError?: string | null }
+> {
+    requireSession();
+    await touch();
+    return snapshot();
+}
+
+async function handleSaveGenerated(
+    request: Extract<VaultRequest, { type: "vault.saveGenerated" }>
+): Promise<VaultSnapshot & { syncError?: string | null }> {
+    const host = hostOfUrl(request.uri);
+    const name = host ? host.replace(/^www\./, "") : "New login";
+    const uri = request.uri;
+    return saveItem({
+        type: CipherType.Login,
+        name,
+        login: {
+            username: request.username,
+            password: request.password,
+            uris: uri ? [uri] : [],
+        },
+    });
+}
+
+async function handleUpdatePassword(
+    request: Extract<VaultRequest, { type: "vault.updatePassword" }>
+): Promise<VaultSnapshot & { syncError?: string | null }> {
+    const current = requireSession();
+    const item = current.session.items.find(
+        (entry) => entry.id === request.id
+    );
+    if (!item || item.type !== CipherType.Login || !item.login) {
+        throw new VaultError(
+            "not-found",
+            "That login is no longer in your vault"
+        );
+    }
+    return saveItem({
+        id: item.id,
+        type: CipherType.Login,
+        name: item.name,
+        notes: item.notes,
+        favorite: item.favorite,
+        folderId: item.folderId,
+        login: {
+            username: item.login.username,
+            password: request.password,
+            totp: item.login.totp,
+            uris: item.login.uris,
+        },
+    });
+}
+
+async function handleVaultMatches(
+    request: Extract<VaultRequest, { type: "vault.matches" }>
+): Promise<LoginMatch[] | IdentityMatch[]> {
+    if (!session) return [];
+    await touch();
+    return request.kind === "login"
+        ? loginMatches(request.url)
+        : identityMatches();
+}
+
+async function handleVaultSettings(
+    lockTimeoutMinutes: number
+): Promise<{ lockTimeoutMinutes: number }> {
+    settings.lockTimeoutMinutes = Math.max(
+        0,
+        Math.min(1440, Math.round(lockTimeoutMinutes))
+    );
+    await saveSettings();
+    if (settings.lockTimeoutMinutes === 0) {
+        await persistUnlocked();
+    } else {
+        await dropUnlocked();
+    }
+    await scheduleLock();
+    return { lockTimeoutMinutes: settings.lockTimeoutMinutes };
+}
+
+async function dispatchVaultRequest(
+    request: VaultRequest
+): Promise<VaultResponse> {
+    switch (request.type) {
+        case "vault.status":
+            return { ok: true, data: status() };
+        case "vault.login":
+            return {
+                ok: true,
+                data: await signIn({
+                    serverUrl: request.serverUrl,
+                    email: request.email,
+                    password: request.password,
+                    twoFactor: request.twoFactor,
+                }),
+            };
+        case "vault.unlock":
+            return { ok: true, data: await unlockVault(request.password) };
+        case "vault.lock":
+            return { ok: true, data: await handleVaultLock() };
+        case "vault.logout":
+            return { ok: true, data: await handleVaultLogout() };
+        case "vault.sync":
+            return { ok: true, data: await handleVaultSync() };
+        case "vault.list":
+            return { ok: true, data: await handleVaultList() };
+        case "vault.saveItem":
+            return { ok: true, data: await saveItem(request.item) };
+        case "vault.deleteItem":
+            return { ok: true, data: await deleteItem(request.id) };
+        case "vault.saveGenerated":
+            return { ok: true, data: await handleSaveGenerated(request) };
+        case "vault.updatePassword":
+            return { ok: true, data: await handleUpdatePassword(request) };
+        case "vault.deletePasskey":
+            return {
+                ok: true,
+                data: await deletePasskey(request.id, request.credentialId),
+            };
+        case "vault.matches":
+            return { ok: true, data: await handleVaultMatches(request) };
+        case "vault.settings":
+            return {
+                ok: true,
+                data: await handleVaultSettings(request.lockTimeoutMinutes),
+            };
+        default:
+            return { ok: false, error: "Unknown request" };
+    }
+}
+
+function vaultErrorResponse(error: unknown): VaultResponse {
+    if (error instanceof TwoFactorRequiredError) {
+        return {
+            ok: false,
+            error: "Two-factor authentication is required",
+            code: "two-factor-required",
+            twoFactor: { methods: error.methods, token: error.token },
+        };
+    }
+    if (error instanceof VaultError) {
+        return { ok: false, error: error.message, code: error.code };
+    }
+    if (error instanceof ApiError) {
+        const code = error.status === 401 ? "session-expired" : "api-error";
+        const message =
+            error.status === 401 && !/password|credential/i.test(error.message)
+                ? "Your session expired. Sign in again."
+                : error.message;
+        return { ok: false, error: message, code };
+    }
+    return { ok: false, error: errorMessage(error) };
+}
+
 export async function handleVaultRequest(
     request: VaultRequest
 ): Promise<VaultResponse> {
     try {
         await load();
-        switch (request.type) {
-            case "vault.status":
-                return { ok: true, data: status() };
-            case "vault.login": {
-                const data = await signIn({
-                    serverUrl: request.serverUrl,
-                    email: request.email,
-                    password: request.password,
-                    twoFactor: request.twoFactor,
-                });
-                return { ok: true, data };
-            }
-            case "vault.unlock": {
-                const data = await unlockVault(request.password);
-                return { ok: true, data };
-            }
-            case "vault.lock":
-                await lockVault();
-                return { ok: true, data: status() };
-            case "vault.logout":
-                await clearSession();
-                auth = null;
-                cache = null;
-                await Promise.all([saveAuth(), saveCache()]);
-                return { ok: true, data: status() };
-            case "vault.sync": {
-                requireSession();
-                await touch();
-                await syncFromServer();
-                return { ok: true, data: snapshot() };
-            }
-            case "vault.list": {
-                requireSession();
-                await touch();
-                return { ok: true, data: snapshot() };
-            }
-            case "vault.saveItem": {
-                const data = await saveItem(request.item);
-                return { ok: true, data };
-            }
-            case "vault.deleteItem": {
-                const data = await deleteItem(request.id);
-                return { ok: true, data };
-            }
-            case "vault.saveGenerated": {
-                const host = hostOfUrl(request.uri);
-                const name = host ? host.replace(/^www\./, "") : "New login";
-                const uri = request.uri;
-                const data = await saveItem({
-                    type: CipherType.Login,
-                    name,
-                    login: {
-                        username: request.username,
-                        password: request.password,
-                        uris: uri ? [uri] : [],
-                    },
-                });
-                return { ok: true, data };
-            }
-            case "vault.updatePassword": {
-                const current = requireSession();
-                const item = current.session.items.find(
-                    (entry) => entry.id === request.id
-                );
-                if (!item || item.type !== CipherType.Login || !item.login) {
-                    throw new VaultError(
-                        "not-found",
-                        "That login is no longer in your vault"
-                    );
-                }
-                const data = await saveItem({
-                    id: item.id,
-                    type: CipherType.Login,
-                    name: item.name,
-                    notes: item.notes,
-                    favorite: item.favorite,
-                    folderId: item.folderId,
-                    login: {
-                        username: item.login.username,
-                        password: request.password,
-                        totp: item.login.totp,
-                        uris: item.login.uris,
-                    },
-                });
-                return { ok: true, data };
-            }
-            case "vault.deletePasskey": {
-                const data = await deletePasskey(
-                    request.id,
-                    request.credentialId
-                );
-                return { ok: true, data };
-            }
-            case "vault.matches": {
-                if (!session) return { ok: true, data: [] };
-                await touch();
-                const data =
-                    request.kind === "login"
-                        ? loginMatches(request.url)
-                        : identityMatches();
-                return { ok: true, data };
-            }
-            case "vault.settings": {
-                settings.lockTimeoutMinutes = Math.max(
-                    0,
-                    Math.min(1440, Math.round(request.lockTimeoutMinutes))
-                );
-                await saveSettings();
-                if (settings.lockTimeoutMinutes === 0) {
-                    await persistUnlocked();
-                } else {
-                    await dropUnlocked();
-                }
-                await scheduleLock();
-                return {
-                    ok: true,
-                    data: { lockTimeoutMinutes: settings.lockTimeoutMinutes },
-                };
-            }
-            default:
-                return { ok: false, error: "Unknown request" };
-        }
+        return await dispatchVaultRequest(request);
     } catch (error) {
-        if (error instanceof TwoFactorRequiredError) {
-            return {
-                ok: false,
-                error: "Two-factor authentication is required",
-                code: "two-factor-required",
-                twoFactor: { methods: error.methods, token: error.token },
-            };
-        }
-        if (error instanceof VaultError) {
-            return { ok: false, error: error.message, code: error.code };
-        }
-        if (error instanceof ApiError) {
-            const code = error.status === 401 ? "session-expired" : "api-error";
-            const message =
-                error.status === 401 &&
-                !/password|credential/i.test(error.message)
-                    ? "Your session expired. Sign in again."
-                    : error.message;
-            return { ok: false, error: message, code };
-        }
-        return { ok: false, error: errorMessage(error) };
+        return vaultErrorResponse(error);
     }
 }
 
@@ -1602,12 +1638,24 @@ export interface PasskeyRequestContext {
     conditional?: boolean;
 }
 
-export async function handlePasskeyCreate(
+interface ParsedCreationOptions {
+    options: SerializedPublicKeyCredentialCreationOptions;
+    challenge: string;
+    rpId: string;
+    algorithm: PasskeyAlgorithm;
+    rpName: string;
+    userName: string;
+    userDisplayName: string;
+    userIdRaw: Uint8Array;
+    exclude: NonNullable<
+        SerializedPublicKeyCredentialCreationOptions["excludeCredentials"]
+    >;
+}
+
+function parseCreationOptions(
     rawOptions: unknown,
-    origin: string,
-    context: PasskeyRequestContext = {}
-): Promise<PasskeyCreationResult> {
-    await load();
+    origin: string
+): ParsedCreationOptions {
     const options = (rawOptions ??
         {}) as SerializedPublicKeyCredentialCreationOptions;
     if (!options.challenge) {
@@ -1628,59 +1676,71 @@ export async function handlePasskeyCreate(
         ? b64UrlToBytes(options.user.id)
         : new Uint8Array(0);
     const exclude = options.excludeCredentials ?? [];
-    if (!session && !auth) {
-        throw passkeyError("NotAllowedError", "Sign in to Vaultwarden first");
-    }
-    const email = auth?.email ?? null;
-    const host = new URL(origin).host;
-    const buildData = (): PendingPasskeyData => ({
-        mode: "create",
-        locked: false,
-        email,
+    return {
+        options,
+        challenge: options.challenge,
         rpId,
+        algorithm,
         rpName,
         userName,
         userDisplayName,
-        host,
-        choices: loginChoicesForHost(host, rpId),
-    });
-    let initial: PendingPasskeyData;
-    if (session) {
-        assertNotExcluded(rpId, exclude);
-        initial = buildData();
-    } else {
-        initial = {
-            mode: "create",
-            locked: true,
-            email,
-            rpId,
-            rpName,
-            userName,
-            userDisplayName,
-            host,
-            choices: [],
-        };
-    }
+        userIdRaw,
+        exclude,
+    };
+}
 
-    const decision = await requestPasskeyApproval(initial, {
-        requestId: context.requestId,
-        signal: context.signal,
-        onUnlock: async (password) => {
-            await unlockVault(password);
-            assertNotExcluded(rpId, exclude);
-            return buildData();
-        },
-    });
-    if (!decision.approved) {
-        if (context.signal?.aborted) {
-            throw passkeyError("AbortError", "The passkey request was aborted");
-        }
-        if (decision.error) {
-            throw passkeyError(decision.error.name, decision.error.message);
-        }
-        throw passkeyError("NotAllowedError", "Passkey creation was cancelled");
-    }
+function buildCreationPendingData(params: {
+    locked: boolean;
+    email: string | null;
+    rpId: string;
+    rpName: string;
+    userName: string;
+    userDisplayName: string;
+    host: string;
+    choices: PasskeyChoice[];
+}): PendingPasskeyData {
+    return {
+        mode: "create",
+        locked: params.locked,
+        email: params.email,
+        rpId: params.rpId,
+        rpName: params.rpName,
+        userName: params.userName,
+        userDisplayName: params.userDisplayName,
+        host: params.host,
+        choices: params.choices,
+    };
+}
 
+function assertPasskeyApproved(
+    decision: PasskeyDecision,
+    context: PasskeyRequestContext,
+    cancelledMessage: string
+): void {
+    if (decision.approved) return;
+    if (context.signal?.aborted) {
+        throw passkeyError("AbortError", "The passkey request was aborted");
+    }
+    if (decision.error) {
+        throw passkeyError(decision.error.name, decision.error.message);
+    }
+    throw passkeyError("NotAllowedError", cancelledMessage);
+}
+
+async function buildNewPasskey(
+    algorithm: PasskeyAlgorithm,
+    params: {
+        rpId: string;
+        rpName: string;
+        userName: string;
+        userDisplayName: string;
+        userIdRaw: Uint8Array;
+    }
+): Promise<{
+    credentialId: string;
+    record: PasskeyRecord;
+    keyMaterial: PasskeyKeyMaterial;
+}> {
     const keyMaterial = await generatePasskeyKeyMaterial(algorithm);
     const credentialId = crypto.randomUUID();
     const record: PasskeyRecord = {
@@ -1689,17 +1749,84 @@ export async function handlePasskeyCreate(
         keyAlgorithm: keyMaterial.keyAlgorithm,
         keyCurve: algorithm.keyCurve,
         keyValue: bytesToB64Url(keyMaterial.pkcs8),
-        rpId,
-        userHandle: userIdRaw.length > 0 ? bytesToB64Url(userIdRaw) : "",
-        userName,
+        rpId: params.rpId,
+        userHandle:
+            params.userIdRaw.length > 0
+                ? bytesToB64Url(params.userIdRaw)
+                : "",
+        userName: params.userName,
         counter: 0,
-        rpName,
-        userDisplayName,
+        rpName: params.rpName,
+        userDisplayName: params.userDisplayName,
         discoverable: true,
         creationDate: new Date().toISOString(),
     };
+    return { credentialId, record, keyMaterial };
+}
+
+export async function handlePasskeyCreate(
+    rawOptions: unknown,
+    origin: string,
+    context: PasskeyRequestContext = {}
+): Promise<PasskeyCreationResult> {
+    await load();
+    const parsed = parseCreationOptions(rawOptions, origin);
+    if (!session && !auth) {
+        throw passkeyError("NotAllowedError", "Sign in to Vaultwarden first");
+    }
+    const email = auth?.email ?? null;
+    const host = new URL(origin).host;
+    const buildData = (): PendingPasskeyData =>
+        buildCreationPendingData({
+            locked: false,
+            email,
+            rpId: parsed.rpId,
+            rpName: parsed.rpName,
+            userName: parsed.userName,
+            userDisplayName: parsed.userDisplayName,
+            host,
+            choices: loginChoicesForHost(host, parsed.rpId),
+        });
+    let initial: PendingPasskeyData;
+    if (session) {
+        assertNotExcluded(parsed.rpId, parsed.exclude);
+        initial = buildData();
+    } else {
+        initial = buildCreationPendingData({
+            locked: true,
+            email,
+            rpId: parsed.rpId,
+            rpName: parsed.rpName,
+            userName: parsed.userName,
+            userDisplayName: parsed.userDisplayName,
+            host,
+            choices: [],
+        });
+    }
+
+    const decision = await requestPasskeyApproval(initial, {
+        requestId: context.requestId,
+        signal: context.signal,
+        onUnlock: async (password) => {
+            await unlockVault(password);
+            assertNotExcluded(parsed.rpId, parsed.exclude);
+            return buildData();
+        },
+    });
+    assertPasskeyApproved(decision, context, "Passkey creation was cancelled");
+
+    const { credentialId, record, keyMaterial } = await buildNewPasskey(
+        parsed.algorithm,
+        {
+            rpId: parsed.rpId,
+            rpName: parsed.rpName,
+            userName: parsed.userName,
+            userDisplayName: parsed.userDisplayName,
+            userIdRaw: parsed.userIdRaw,
+        }
+    );
     const authData = await buildAuthData({
-        rpId,
+        rpId: parsed.rpId,
         flags: { userPresent: true, userVerified: true },
         counter: 0,
         attested: { credentialId, coseKey: keyMaterial.coseKey },
@@ -1707,11 +1834,14 @@ export async function handlePasskeyCreate(
     const attestationObject = buildAttestationObject(authData);
     const clientData = clientDataJson(
         "webauthn.create",
-        options.challenge,
+        parsed.challenge,
         origin
     );
     try {
-        await persistPasskeyOnCipher(decision, record, { rpName, origin });
+        await persistPasskeyOnCipher(decision, record, {
+            rpName: parsed.rpName,
+            origin,
+        });
     } catch (error) {
         throw normalizePasskeyError(error);
     }
@@ -1722,7 +1852,7 @@ export async function handlePasskeyCreate(
         attestationObject: bytesToB64Url(attestationObject),
         authenticatorData: bytesToB64Url(authData),
         publicKey: bytesToB64Url(keyMaterial.spki),
-        publicKeyAlgorithm: algorithm.alg,
+        publicKeyAlgorithm: parsed.algorithm.alg,
         transports: ["internal", "hybrid"],
     };
 }

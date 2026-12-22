@@ -380,25 +380,45 @@ export function supportsConditionalWebAuthn(el: Element): boolean {
     return autocompleteTokens(el).includes("webauthn");
 }
 
-export function detectField(el: Element): DetectedField | null {
-    if (!(el instanceof HTMLInputElement)) return null;
-    if (!isFillableInput(el) || !isVisible(el)) return null;
-    if (isAutocompleteDisabled(el)) return null;
-    const type = (el.getAttribute("type") ?? "text").toLowerCase();
-    if (type === "password") {
-        const scope = getScope(el);
-        const passwords = visiblePasswords(scope);
-        const tokens = autocompleteTokens(el);
-        const newPassword =
-            tokens.includes("new-password") ||
-            (tokens.includes("current-password")
-                ? false
-                : passwords.length >= 2) ||
-            (tokens.includes("current-password")
-                ? false
-                : looksLikeSignup(scope, el));
-        return { kind: "password", newPassword };
+function detectPasswordField(el: HTMLInputElement): DetectedField {
+    const scope = getScope(el);
+    const passwords = visiblePasswords(scope);
+    const tokens = autocompleteTokens(el);
+    const newPassword =
+        tokens.includes("new-password") ||
+        (tokens.includes("current-password")
+            ? false
+            : passwords.length >= 2) ||
+        (tokens.includes("current-password")
+            ? false
+            : looksLikeSignup(scope, el));
+    return { kind: "password", newPassword };
+}
+
+function detectIdentityField(
+    el: HTMLInputElement,
+    identityKey: IdentityKey,
+    tokens: string[]
+): DetectedField {
+    const weakIdentifier =
+        identityKey === "email" ||
+        identityKey === "phone" ||
+        identityKey === "username";
+    const explicitIdentity = tokens.some((token) =>
+        STRONG_IDENTITY_TOKENS.has(token)
+    );
+    if (
+        weakIdentifier &&
+        !explicitIdentity &&
+        isUsernameLike(el) &&
+        countIdentitySignals(localIdentityScope(el), el) === 0
+    ) {
+        return { kind: "username" };
     }
+    return { kind: "identity", key: identityKey };
+}
+
+function detectNonPasswordField(el: HTMLInputElement): DetectedField | null {
     if (supportsConditionalWebAuthn(el)) return { kind: "username" };
     const scope = getScope(el);
     const passwords = visiblePasswords(scope);
@@ -415,26 +435,18 @@ export function detectField(el: Element): DetectedField | null {
     const tokens = autocompleteTokens(el);
     if (tokens.some((token) => IDENTITY_AVOID_TOKENS.has(token))) return null;
     const identityKey = detectIdentityKey(el);
-    if (identityKey) {
-        const weakIdentifier =
-            identityKey === "email" ||
-            identityKey === "phone" ||
-            identityKey === "username";
-        const explicitIdentity = tokens.some((token) =>
-            STRONG_IDENTITY_TOKENS.has(token)
-        );
-        if (
-            weakIdentifier &&
-            !explicitIdentity &&
-            isUsernameLike(el) &&
-            countIdentitySignals(localIdentityScope(el), el) === 0
-        ) {
-            return { kind: "username" };
-        }
-        return { kind: "identity", key: identityKey };
-    }
+    if (identityKey) return detectIdentityField(el, identityKey, tokens);
     if (isUsernameCandidate(el)) return { kind: "username" };
     return null;
+}
+
+export function detectField(el: Element): DetectedField | null {
+    if (!(el instanceof HTMLInputElement)) return null;
+    if (!isFillableInput(el) || !isVisible(el)) return null;
+    if (isAutocompleteDisabled(el)) return null;
+    const type = (el.getAttribute("type") ?? "text").toLowerCase();
+    if (type === "password") return detectPasswordField(el);
+    return detectNonPasswordField(el);
 }
 
 export function fillInputValue(el: HTMLInputElement, value: string): void {

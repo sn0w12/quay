@@ -29,46 +29,84 @@ export interface InitialPopupState {
     vault: VaultData | null;
 }
 
+interface StoredRecords {
+    auth: AuthRecord | null;
+    settings: SettingsRecord;
+    stored: SessionRecord | null;
+}
+
+const DEFAULT_LOCK_TIMEOUT_MINUTES = 15;
+
+async function readStoredRecords(): Promise<StoredRecords> {
+    const [local, sessionStore] = await Promise.all([
+        browser.storage.local.get(["vw.auth", "vw.settings"]),
+        browser.storage.session.get("vw.session"),
+    ]);
+    return {
+        auth: (local["vw.auth"] as AuthRecord | undefined) ?? null,
+        settings: (local["vw.settings"] as SettingsRecord | undefined) ?? {},
+        stored:
+            (sessionStore["vw.session"] as SessionRecord | undefined) ?? null,
+    };
+}
+
+function lockTimeoutFromSettings(settings: SettingsRecord): number {
+    return typeof settings.lockTimeoutMinutes === "number"
+        ? settings.lockTimeoutMinutes
+        : DEFAULT_LOCK_TIMEOUT_MINUTES;
+}
+
+function isSessionValid(
+    stored: SessionRecord | null,
+    lockTimeoutMinutes: number
+): stored is SessionRecord {
+    if (!stored || !stored.items) return false;
+    if (lockTimeoutMinutes === 0) return true;
+    return (
+        Date.now() - (stored.lastActive ?? 0) <= lockTimeoutMinutes * 60_000
+    );
+}
+
+function buildStatus(
+    auth: AuthRecord | null,
+    settings: SettingsRecord,
+    stored: SessionRecord | null,
+    sessionValid: boolean,
+    lockTimeoutMinutes: number
+): VaultStatus {
+    return {
+        state: sessionValid ? "unlocked" : auth ? "locked" : "setup",
+        email: auth?.email ?? settings.lastEmail ?? null,
+        serverUrl: auth?.serverUrl ?? settings.lastServerUrl ?? "",
+        syncedAt: sessionValid ? (stored?.syncedAt ?? null) : null,
+        lockTimeoutMinutes,
+        hasCachedVault: false,
+    };
+}
+
+function buildVault(auth: AuthRecord | null, stored: SessionRecord): VaultData {
+    return {
+        items: stored.items ?? [],
+        folders: stored.folders ?? [],
+        email: stored.email ?? auth?.email ?? "",
+        serverUrl: stored.serverUrl ?? auth?.serverUrl ?? "",
+        syncedAt: stored.syncedAt ?? 0,
+    };
+}
+
 export async function readInitialState(): Promise<InitialPopupState | null> {
     try {
-        const [local, sessionStore] = await Promise.all([
-            browser.storage.local.get(["vw.auth", "vw.settings"]),
-            browser.storage.session.get("vw.session"),
-        ]);
-        const auth = (local["vw.auth"] as AuthRecord | undefined) ?? null;
-        const settings =
-            (local["vw.settings"] as SettingsRecord | undefined) ?? {};
-        const stored =
-            (sessionStore["vw.session"] as SessionRecord | undefined) ?? null;
-        const lockTimeoutMinutes =
-            typeof settings.lockTimeoutMinutes === "number"
-                ? settings.lockTimeoutMinutes
-                : 15;
-        const sessionValid = Boolean(
-            stored &&
-            stored.items &&
-            (lockTimeoutMinutes === 0 ||
-                Date.now() - (stored.lastActive ?? 0) <=
-                    lockTimeoutMinutes * 60_000)
+        const { auth, settings, stored } = await readStoredRecords();
+        const lockTimeoutMinutes = lockTimeoutFromSettings(settings);
+        const sessionValid = isSessionValid(stored, lockTimeoutMinutes);
+        const status = buildStatus(
+            auth,
+            settings,
+            stored,
+            sessionValid,
+            lockTimeoutMinutes
         );
-        const status: VaultStatus = {
-            state: sessionValid ? "unlocked" : auth ? "locked" : "setup",
-            email: auth?.email ?? settings.lastEmail ?? null,
-            serverUrl: auth?.serverUrl ?? settings.lastServerUrl ?? "",
-            syncedAt: sessionValid ? (stored?.syncedAt ?? null) : null,
-            lockTimeoutMinutes,
-            hasCachedVault: false,
-        };
-        const vault: VaultData | null =
-            sessionValid && stored
-                ? {
-                      items: stored.items ?? [],
-                      folders: stored.folders ?? [],
-                      email: stored.email ?? auth?.email ?? "",
-                      serverUrl: stored.serverUrl ?? auth?.serverUrl ?? "",
-                      syncedAt: stored.syncedAt ?? 0,
-                  }
-                : null;
+        const vault = sessionValid ? buildVault(auth, stored) : null;
         return { status, vault };
     } catch {
         return null;

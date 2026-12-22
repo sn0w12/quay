@@ -15,6 +15,7 @@ import {
     type RawCipher,
     type RawFido2Credential,
     type RawFolder,
+    type RawLogin,
     type RawProfile,
     type VaultItem,
 } from "./types";
@@ -206,15 +207,49 @@ async function itemKeyFor(
     }
 }
 
+async function decryptLogin(
+    itemKey: SymmetricKey,
+    rawLogin: RawLogin | null | undefined
+): Promise<{ login: LoginData; passkeys: PasskeyRecord[] }> {
+    const login = emptyLogin();
+    let passkeys: PasskeyRecord[] = [];
+    if (!rawLogin) return { login, passkeys };
+    login.username = await decryptOptional(itemKey, rawLogin.username);
+    login.password = await decryptOptional(itemKey, rawLogin.password);
+    login.totp = await decryptOptional(itemKey, rawLogin.totp);
+    const uris = rawLogin.uris ?? [];
+    for (const entry of uris) {
+        const uri = await decryptOptional(itemKey, entry?.uri);
+        if (uri) login.uris.push(uri);
+    }
+    passkeys = await decryptPasskeys(itemKey, rawLogin.fido2Credentials);
+    return { login, passkeys };
+}
+
+async function decryptIdentity(
+    itemKey: SymmetricKey,
+    rawIdentity: Record<string, string | null | undefined> | null | undefined
+): Promise<IdentityData> {
+    const identity = emptyIdentity();
+    if (!rawIdentity) return identity;
+    for (const field of IDENTITY_FIELDS) {
+        const encrypted = rawIdentity[field];
+        if (typeof encrypted === "string" && encrypted) {
+            identity[field] = await decryptOptional(itemKey, encrypted);
+        }
+    }
+    return identity;
+}
+
 export async function decryptCipher(
     userKey: SymmetricKey,
     raw: RawCipher,
     orgKeys: Map<string, SymmetricKey> = new Map()
 ): Promise<VaultItem | null> {
     if (raw.deletedDate) return null;
-    if (raw.type !== CipherType.Login && raw.type !== CipherType.Identity) {
-        return null;
-    }
+    const isLogin = raw.type === CipherType.Login;
+    const isIdentity = raw.type === CipherType.Identity;
+    if (!isLogin && !isIdentity) return null;
 
     const containerKey = await containerKeyFor(userKey, raw, orgKeys);
     if (!containerKey) return null;
@@ -232,32 +267,12 @@ export async function decryptCipher(
     let identity: IdentityData | null = null;
     let passkeys: PasskeyRecord[] = [];
 
-    if (raw.type === CipherType.Login) {
-        login = emptyLogin();
-        if (raw.login) {
-            login.username = await decryptOptional(itemKey, raw.login.username);
-            login.password = await decryptOptional(itemKey, raw.login.password);
-            login.totp = await decryptOptional(itemKey, raw.login.totp);
-            const uris = raw.login.uris ?? [];
-            for (const entry of uris) {
-                const uri = await decryptOptional(itemKey, entry?.uri);
-                if (uri) login.uris.push(uri);
-            }
-            passkeys = await decryptPasskeys(
-                itemKey,
-                raw.login.fido2Credentials
-            );
-        }
-    } else if (raw.type === CipherType.Identity) {
-        identity = emptyIdentity();
-        if (raw.identity) {
-            for (const field of IDENTITY_FIELDS) {
-                const encrypted = raw.identity[field];
-                if (typeof encrypted === "string" && encrypted) {
-                    identity[field] = await decryptOptional(itemKey, encrypted);
-                }
-            }
-        }
+    if (isLogin) {
+        const decrypted = await decryptLogin(itemKey, raw.login);
+        login = decrypted.login;
+        passkeys = decrypted.passkeys;
+    } else {
+        identity = await decryptIdentity(itemKey, raw.identity);
     }
 
     return {

@@ -152,6 +152,37 @@ function computeMenuLayout(
     return { left, top, width, side };
 }
 
+function moveMenuFocus(
+    event: KeyboardEvent,
+    items: HTMLElement[],
+    index: number
+): void {
+    event.preventDefault();
+    event.stopPropagation();
+    const offset = event.key === "ArrowDown" ? 1 : -1;
+    const nextIndex =
+        index === -1
+            ? offset > 0
+                ? 0
+                : items.length - 1
+            : (index + offset + items.length) % items.length;
+    items[nextIndex]?.focus();
+}
+
+function activateMenuItem(
+    event: KeyboardEvent,
+    target: HTMLElement | null,
+    onChoose: (value: string) => void
+): void {
+    const item =
+        target?.closest<HTMLElement>('[data-slot="listbox-item"]') ?? null;
+    const value = item?.dataset.value;
+    if (!value) return;
+    event.preventDefault();
+    event.stopPropagation();
+    onChoose(value);
+}
+
 interface MenuPopupProps {
     anchor: HTMLInputElement;
     rows: MenuRow[];
@@ -227,16 +258,7 @@ function MenuPopup(props: MenuPopupProps) {
         const target = event.target as HTMLElement | null;
         const index = target ? items.indexOf(target) : -1;
         if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-            event.preventDefault();
-            event.stopPropagation();
-            const offset = event.key === "ArrowDown" ? 1 : -1;
-            const nextIndex =
-                index === -1
-                    ? offset > 0
-                        ? 0
-                        : items.length - 1
-                    : (index + offset + items.length) % items.length;
-            items[nextIndex]?.focus();
+            moveMenuFocus(event, items, index);
             return;
         }
         if (event.key === "Home" || event.key === "End") {
@@ -246,14 +268,7 @@ function MenuPopup(props: MenuPopupProps) {
             return;
         }
         if (event.key === "Enter" || event.key === " ") {
-            const item =
-                target?.closest<HTMLElement>('[data-slot="listbox-item"]') ??
-                null;
-            const value = item?.dataset.value;
-            if (!value) return;
-            event.preventDefault();
-            event.stopPropagation();
-            props.onChoose(value);
+            activateMenuItem(event, target, props.onChoose);
         }
     }
 
