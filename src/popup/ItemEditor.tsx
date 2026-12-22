@@ -120,6 +120,10 @@ export function ItemEditor(props: ItemEditorProps) {
         setIdentity((previous) => ({ ...previous, [key]: value }));
     }
 
+    function cancel() {
+        if (!saving()) props.onClose();
+    }
+
     async function save() {
         setError(null);
         const itemName = name().trim();
@@ -317,7 +321,7 @@ export function ItemEditor(props: ItemEditorProps) {
                         variant="outline"
                         type="button"
                         disabled={saving()}
-                        onClick={close}
+                        onClick={cancel}
                     >
                         Cancel
                     </Button>
