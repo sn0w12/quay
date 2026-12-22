@@ -201,7 +201,7 @@ export function ItemEditor(props: ItemEditorProps) {
             </Show>
 
             <form
-                class="flex flex-col gap-3"
+                class="flex flex-col gap-2"
                 onSubmit={(event) => {
                     event.preventDefault();
                     void save();
@@ -267,7 +267,7 @@ export function ItemEditor(props: ItemEditorProps) {
                 </Show>
 
                 <Show when={type() === CipherType.Identity}>
-                    <div class="grid grid-cols-2 gap-x-2.5 gap-y-3">
+                    <div class="grid grid-cols-2 gap-x-2.5 gap-y-2">
                         <For each={IDENTITY_FIELDS}>
                             {(field) => (
                                 <Field
