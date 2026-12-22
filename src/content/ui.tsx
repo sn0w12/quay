@@ -26,6 +26,78 @@ interface ContentUiProps {
     controller: UiController;
 }
 
+const FIELD_CONTAINER_TAGS = new Set([
+    "BODY",
+    "HTML",
+    "FORM",
+    "FIELDSET",
+    "DIALOG",
+    "MAIN",
+    "SECTION",
+    "ARTICLE",
+    "NAV",
+    "HEADER",
+    "FOOTER",
+    "TABLE",
+    "TBODY",
+    "TR",
+    "TD",
+]);
+
+function looksLikeFieldFrame(el: HTMLElement): boolean {
+    const style = getComputedStyle(el);
+    if (style.display === "contents" || style.display === "none") return false;
+    const background = style.backgroundColor;
+    const hasBackground =
+        Boolean(background) &&
+        background !== "transparent" &&
+        background !== "rgba(0, 0, 0, 0)";
+    const hasBorder = (["Top", "Right", "Bottom", "Left"] as const).some(
+        (side) => {
+            const width = parseFloat(style[`border${side}Width`]);
+            const borderStyle = style[`border${side}Style`];
+            return (
+                width > 0 && borderStyle !== "none" && borderStyle !== "hidden"
+            );
+        }
+    );
+    const hasShadow = style.boxShadow !== "none" && style.boxShadow !== "";
+    return hasBackground || hasBorder || hasShadow;
+}
+
+function visualFieldAnchor(input: HTMLInputElement): HTMLElement {
+    const inputRect = input.getBoundingClientRect();
+    if (inputRect.width <= 0 || inputRect.height <= 0) return input;
+    let best: HTMLElement = input;
+    let node = input.parentElement;
+    for (let depth = 0; node && depth < 6; depth++, node = node.parentElement) {
+        if (FIELD_CONTAINER_TAGS.has(node.tagName)) break;
+        if (
+            node.querySelectorAll("input:not([type=hidden]), textarea, select")
+                .length > 1
+        ) {
+            break;
+        }
+        const rect = node.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) continue;
+        const contains =
+            rect.left <= inputRect.left + 1 &&
+            rect.right >= inputRect.right - 1 &&
+            rect.top <= inputRect.top + 1 &&
+            rect.bottom >= inputRect.bottom - 1;
+        if (!contains) continue;
+        if (
+            rect.width > inputRect.width * 1.5 + 32 ||
+            rect.height > inputRect.height * 2.5 + 24
+        ) {
+            continue;
+        }
+        if (!looksLikeFieldFrame(node)) continue;
+        best = node;
+    }
+    return best;
+}
+
 export function ContentUi(props: ContentUiProps) {
     const menu = props.controller.menu;
 
@@ -85,13 +157,13 @@ export function ContentUi(props: ContentUiProps) {
                 <Show when={menu()}>
                     {(current) => (
                         <PopoverContent
-                            anchor={current().anchor}
+                            anchor={visualFieldAnchor(current().anchor)}
                             side="bottom"
-                            align="start"
+                            align="center"
                             sideOffset={4}
                             collisionPadding={8}
                             initialFocus="none"
-                            class="pointer-events-auto relative z-50 w-72 max-w-popover overflow-hidden rounded-lg border bg-popover p-1 text-popover-foreground shadow-lg/5 transition duration-200 outline-none not-dark:bg-clip-padding before:pointer-events-none before:absolute before:inset-0 before:rounded-(--radius-lg) before:shadow-xs data-ending-style:opacity-0 data-starting-style:scale-98 data-starting-style:opacity-0 dark:before:shadow-xs"
+                            class="pointer-events-auto relative z-50 w-(--anchor-width) max-w-popover overflow-hidden rounded-lg border bg-popover p-1 text-popover-foreground shadow-lg/5 transition duration-200 outline-none not-dark:bg-clip-padding before:pointer-events-none before:absolute before:inset-0 before:rounded-(--radius-lg) before:shadow-xs data-ending-style:opacity-0 data-starting-style:scale-98 data-starting-style:opacity-0 dark:before:shadow-xs"
                         >
                             <ScrollArea
                                 class="flex max-h-64 flex-col"
