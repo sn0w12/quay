@@ -1,6 +1,11 @@
 import { browser } from "wxt/browser";
 import { defineBackground } from "wxt/utils/define-background";
 
+import {
+    activePendingBasicAuth,
+    decideBasicAuth,
+    getPendingBasicAuth,
+} from "@/background/basicAuthApproval";
 import { resolveFaviconUrl } from "@/background/favicons";
 import {
     activePendingPasskey,
@@ -23,6 +28,27 @@ import {
 } from "@/background/vault";
 
 const passkeyRequests = new Map<string, AbortController>();
+const basicAuthAttempts = new Map<string, { count: number; at: number }>();
+const BASIC_AUTH_RETRY_WINDOW_MS = 60_000;
+
+function allowBasicAuthAttempt(requestId: string | undefined): boolean {
+    if (!requestId) return true;
+    const now = Date.now();
+    for (const [id, attempt] of basicAuthAttempts) {
+        if (now - attempt.at > BASIC_AUTH_RETRY_WINDOW_MS) {
+            basicAuthAttempts.delete(id);
+        }
+    }
+    const existing = basicAuthAttempts.get(requestId);
+    if (existing) {
+        existing.count += 1;
+        existing.at = now;
+        return existing.count <= 1;
+    }
+    if (basicAuthAttempts.size >= 512) basicAuthAttempts.clear();
+    basicAuthAttempts.set(requestId, { count: 1, at: now });
+    return true;
+}
 
 async function injectDetector(tabId: number): Promise<void> {
     await browser.scripting.executeScript({
@@ -62,6 +88,28 @@ export default defineBackground(() => {
         .catch(() => {});
 
     browser.runtime.onMessage.addListener((message, sender, sendResponse) => {
+        if (message?.type === "basicAuth.pending") {
+            sendResponse({
+                ok: true,
+                data: getPendingBasicAuth(String(message.id ?? "")),
+            });
+            return false;
+        }
+        if (message?.type === "basicAuth.active") {
+            sendResponse({ ok: true, data: activePendingBasicAuth() });
+            return false;
+        }
+        if (message?.type === "basicAuth.decide") {
+            decideBasicAuth(String(message.id ?? ""), {
+                approved: Boolean(message.approved),
+                cipherId:
+                    typeof message.cipherId === "string"
+                        ? message.cipherId
+                        : undefined,
+            });
+            sendResponse({ ok: true });
+            return false;
+        }
         if (message?.type === "passkey.pending") {
             sendResponse({
                 ok: true,
@@ -281,6 +329,10 @@ export default defineBackground(() => {
     browser.webRequest.onAuthRequired.addListener(
         (details, asyncCallback): undefined => {
             if (details.isProxy || !details.url || !asyncCallback) {
+                return undefined;
+            }
+            if (!allowBasicAuthAttempt(details.requestId)) {
+                asyncCallback({});
                 return undefined;
             }
             handleBasicAuth(details.url, details.scheme).then(

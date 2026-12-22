@@ -71,6 +71,7 @@ import {
     type SerializedPublicKeyCredentialRequestOptions,
 } from "@/lib/webauthn";
 
+import { requestBasicAuthApproval } from "./basicAuthApproval";
 import {
     requestPasskeyApproval,
     type PasskeyChoice,
@@ -715,26 +716,47 @@ function identityMatches(): IdentityMatch[] {
         }));
 }
 
-export function findBasicAuth(url: string): LoginMatch | null {
-    if (!session) return null;
+function findBasicAuthMatches(url: string): Array<{
+    id: string;
+    name: string;
+    username: string;
+    password: string;
+    siteUrl: string | null;
+}> {
+    if (!session) return [];
     const host = hostOfUrl(url);
-    if (!host) return null;
-    const scored: { score: number; item: VaultItem }[] = [];
-    for (const item of session.items) {
-        if (item.type !== CipherType.Login || !item.login) continue;
-        if (!item.login.username || !item.login.password) continue;
+    if (!host) return [];
+    const scored: {
+        score: number;
+        order: number;
+        item: VaultItem;
+    }[] = [];
+    session.items.forEach((item, order) => {
+        if (item.type !== CipherType.Login || !item.login) return;
+        if (!item.login.username || !item.login.password) return;
         const score = bestUriScore(item.login.uris, host);
-        if (score > 0) scored.push({ score, item });
-    }
-    scored.sort((a, b) => b.score - a.score);
-    const match = scored[0]?.item;
-    if (!match?.login) return null;
-    return {
-        id: match.id,
-        name: match.name,
-        username: match.login.username,
-        password: match.login.password,
-    };
+        if (score > 0) scored.push({ score, order, item });
+    });
+    scored.sort((a, b) => b.score - a.score || a.order - b.order);
+    return scored.slice(0, MAX_MATCHES).map(({ item }) => {
+        const uris = item.login?.uris ?? [];
+        let siteUrl: string | null = null;
+        let best = 0;
+        for (const uri of uris) {
+            const score = matchScore(uri, host);
+            if (score > best) {
+                best = score;
+                siteUrl = uri;
+            }
+        }
+        return {
+            id: item.id,
+            name: item.name,
+            username: item.login?.username ?? "",
+            password: item.login?.password ?? "",
+            siteUrl,
+        };
+    });
 }
 
 function status(): VaultStatus {
@@ -912,9 +934,15 @@ export async function handleBasicAuth(
         await lockVault();
         return null;
     }
-    const match = findBasicAuth(url);
-    return match
-        ? { username: match.username, password: match.password }
+    const matches = findBasicAuthMatches(url);
+    if (matches.length === 0) return null;
+    const credential = await requestBasicAuthApproval({
+        url,
+        host: hostOfUrl(url) ?? url,
+        matches,
+    });
+    return credential
+        ? { username: credential.username, password: credential.password }
         : null;
 }
 

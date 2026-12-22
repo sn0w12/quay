@@ -4,6 +4,7 @@ import { browser } from "wxt/browser";
 
 import { sendVaultRequest, type VaultStatus } from "@/lib/messages";
 import { AuthView } from "@/popup/AuthView";
+import { BasicAuthPrompt } from "@/popup/BasicAuthPrompt";
 import type { InitialPopupState } from "@/popup/initial";
 import { PasskeyPrompt } from "@/popup/PasskeyPrompt";
 import { errorMessage, type VaultData } from "@/popup/shared";
@@ -23,12 +24,17 @@ export function App(props: { initial?: InitialPopupState | null }) {
     const [fatal, setFatal] = createSignal<string | null>(null);
     const [loading, setLoading] = createSignal(!props.initial);
     const [passkeyId, setPasskeyId] = createSignal<string | null>(null);
+    const [basicAuthId, setBasicAuthId] = createSignal<string | null>(null);
     const queryPasskeyId = new URLSearchParams(location.search).get("id");
+    const queryBasicAuthId = new URLSearchParams(location.search).get(
+        "basicAuth"
+    );
     let openedForPasskey = false;
+    let openedForBasicAuth = false;
     let isActionPopup = false;
 
     async function detectActionPopup(): Promise<boolean> {
-        if (queryPasskeyId) return true;
+        if (queryPasskeyId || queryBasicAuthId) return true;
         if (!browser.tabs?.getCurrent) return true;
         try {
             return (await browser.tabs.getCurrent()) === undefined;
@@ -67,9 +73,41 @@ export function App(props: { initial?: InitialPopupState | null }) {
         setPasskeyId(null);
     }
 
+    async function fetchActiveBasicAuth(): Promise<string | null> {
+        try {
+            const response = (await browser.runtime.sendMessage({
+                type: "basicAuth.active",
+            })) as { ok?: boolean; data?: { id?: string } | null } | undefined;
+            return response?.ok && typeof response.data?.id === "string"
+                ? response.data.id
+                : null;
+        } catch {
+            return null;
+        }
+    }
+
+    async function syncBasicAuth() {
+        const id = await fetchActiveBasicAuth();
+        if (id) {
+            openedForBasicAuth = true;
+            setBasicAuthId(id);
+            setLoading(false);
+            return;
+        }
+        if (openedForBasicAuth) {
+            openedForBasicAuth = false;
+            setBasicAuthId(null);
+            window.close();
+            return;
+        }
+        setBasicAuthId(null);
+    }
+
     const onRuntimeMessage = (message: { type?: string } | undefined) => {
         if (message?.type === "passkey.pendingChanged") {
             void syncPasskey();
+        } else if (message?.type === "basicAuth.pendingChanged") {
+            void syncBasicAuth();
         }
     };
 
@@ -98,11 +136,24 @@ export function App(props: { initial?: InitialPopupState | null }) {
             setLoading(false);
             return;
         }
+        if (queryBasicAuthId) {
+            openedForBasicAuth = true;
+            setBasicAuthId(queryBasicAuthId);
+            setLoading(false);
+            return;
+        }
         if (isActionPopup) {
             const activePasskey = await fetchActivePasskey();
             if (activePasskey) {
                 openedForPasskey = true;
                 setPasskeyId(activePasskey);
+                setLoading(false);
+                return;
+            }
+            const activeBasicAuth = await fetchActiveBasicAuth();
+            if (activeBasicAuth) {
+                openedForBasicAuth = true;
+                setBasicAuthId(activeBasicAuth);
                 setLoading(false);
                 return;
             }
@@ -164,9 +215,16 @@ export function App(props: { initial?: InitialPopupState | null }) {
         );
     }
 
+    const activePrompt = () => {
+        const passkey = passkeyId();
+        if (passkey) return { kind: "passkey" as const, id: passkey };
+        const basicAuth = basicAuthId();
+        return basicAuth ? { kind: "basicAuth" as const, id: basicAuth } : null;
+    };
+
     return (
         <Show
-            when={passkeyId()}
+            when={activePrompt()}
             keyed
             fallback={
                 <Show
@@ -246,7 +304,13 @@ export function App(props: { initial?: InitialPopupState | null }) {
                 </Show>
             }
         >
-            {(id) => <PasskeyPrompt id={id} />}
+            {(prompt) =>
+                prompt.kind === "passkey" ? (
+                    <PasskeyPrompt id={prompt.id} />
+                ) : (
+                    <BasicAuthPrompt id={prompt.id} />
+                )
+            }
         </Show>
     );
 }
