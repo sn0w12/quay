@@ -1,4 +1,4 @@
-import { ChevronRight, Fingerprint, Plus, Star } from "lucide";
+import { ChevronRight, Plus, Star } from "lucide";
 import { For, Show, createEffect, createMemo, createSignal } from "solid-js";
 
 import type { VaultItem } from "@/lib/types";
@@ -9,7 +9,13 @@ import { ScrollArea } from "@/ui/components/scroll-area";
 import { Favicon } from "@/ui/favicon";
 import { SearchInput } from "@/ui/search-input";
 
-import { itemMatches, itemSiteUrl, itemSubtitle, PAGE_WRAPPER, sortItems } from "./shared";
+import {
+    itemMatches,
+    itemSiteUrl,
+    itemSubtitle,
+    PAGE_WRAPPER,
+    sortItems,
+} from "./shared";
 
 interface VaultPanelProps {
     items: VaultItem[];
@@ -21,7 +27,7 @@ interface VaultPanelProps {
     onAdd: () => void;
 }
 
-const ROW_PITCH_REM = 3.125;
+const ROW_PITCH_REM = 2.625;
 const OVERSCAN = 6;
 const DEFAULT_ROOT_PX = 16;
 
@@ -176,7 +182,7 @@ export function VaultPanel(props: VaultPanelProps) {
                                                 type="button"
                                                 variant="ghost"
                                                 data-slot="vault-row"
-                                                class="group h-12 w-full shrink-0 justify-start gap-2.5 rounded-lg px-2 py-1.5 text-left font-normal transition-colors"
+                                                class="group h-9 w-full shrink-0 justify-start gap-1 rounded-lg pr-2 pl-0 text-left font-normal transition-colors"
                                                 onClick={() =>
                                                     props.onSelect(item.id)
                                                 }
@@ -185,8 +191,8 @@ export function VaultPanel(props: VaultPanelProps) {
                                                     siteUrl={itemSiteUrl(item)}
                                                     name={item.name}
                                                 />
-                                                <span class="flex min-w-0 flex-1 flex-col">
-                                                    <span class="flex items-center gap-1 truncate text-sm font-medium">
+                                                <span class="flex min-w-0 flex-1 flex-col text-xs">
+                                                    <span class="flex items-center gap-1 truncate font-medium">
                                                         {item.name}
                                                         <Show
                                                             when={item.favorite}
@@ -196,37 +202,13 @@ export function VaultPanel(props: VaultPanelProps) {
                                                                 class="size-3 shrink-0 fill-warning text-warning"
                                                             />
                                                         </Show>
-                                                        <Show
-                                                            when={
-                                                                (item.passkeys
-                                                                    ?.length ??
-                                                                    0) > 0
-                                                            }
-                                                        >
-                                                            <span
-                                                                class="inline-flex shrink-0 items-center gap-0.5 rounded-full border px-1.5 text-2xs leading-4 text-muted-foreground"
-                                                                data-slot="passkey-badge"
-                                                            >
-                                                                <Icon
-                                                                    icon={
-                                                                        Fingerprint
-                                                                    }
-                                                                    class="size-3"
-                                                                />
-                                                                {
-                                                                    item
-                                                                        .passkeys
-                                                                        ?.length
-                                                                }
-                                                            </span>
-                                                        </Show>
                                                     </span>
                                                     <Show
                                                         when={itemSubtitle(
                                                             item
                                                         )}
                                                     >
-                                                        <span class="truncate text-xs text-muted-foreground">
+                                                        <span class="truncate text-muted-foreground">
                                                             {itemSubtitle(item)}
                                                         </span>
                                                     </Show>
