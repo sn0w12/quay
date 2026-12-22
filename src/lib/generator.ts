@@ -78,6 +78,37 @@ export function normalizeGeneratorOptions(
     return normalized;
 }
 
+export interface GeneratorHistoryEntry {
+    id: string;
+    value: string;
+    createdAt: number;
+}
+
+export const GENERATOR_HISTORY_LIMIT = 20;
+export const GENERATOR_HISTORY_TTL_MS = 14 * 24 * 60 * 60 * 1000;
+
+export function pruneGeneratorHistory(
+    entries: GeneratorHistoryEntry[],
+    now = Date.now(),
+    retentionMs = GENERATOR_HISTORY_TTL_MS
+): GeneratorHistoryEntry[] {
+    if (retentionMs <= 0) return entries;
+    return entries.filter((entry) => now - entry.createdAt < retentionMs);
+}
+
+export function pushGeneratorHistory(
+    entries: GeneratorHistoryEntry[],
+    value: string,
+    now = Date.now(),
+    id: string = crypto.randomUUID()
+): GeneratorHistoryEntry[] {
+    if (!value) return entries;
+    return [
+        { id, value, createdAt: now },
+        ...entries.filter((entry) => entry.value !== value),
+    ].slice(0, GENERATOR_HISTORY_LIMIT);
+}
+
 export function generatePassword(
     input: Partial<GeneratorOptions> = {}
 ): string {

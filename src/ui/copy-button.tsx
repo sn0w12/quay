@@ -17,6 +17,7 @@ interface CopyButtonProps {
     size?: ButtonSize;
     showText?: boolean;
     class?: string;
+    onCopy?: () => void;
 }
 
 export function CopyButton(props: CopyButtonProps) {
@@ -30,6 +31,7 @@ export function CopyButton(props: CopyButtonProps) {
         if (!props.value) return;
         const ok = await copyText(props.value);
         if (!ok) return;
+        props.onCopy?.();
         setCopied(true);
         if (timer) clearTimeout(timer);
         timer = setTimeout(() => setCopied(false), 1500);

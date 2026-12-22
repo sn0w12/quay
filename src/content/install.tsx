@@ -12,7 +12,11 @@ import {
     supportsConditionalWebAuthn,
     type DetectedField,
 } from "@/lib/fields";
-import { DEFAULT_GENERATOR_OPTIONS, generatePassword } from "@/lib/generator";
+import { generatePassword } from "@/lib/generator";
+import {
+    loadGeneratorOptions,
+    recordGeneratorPassword,
+} from "@/lib/generatorStore";
 import { sendVaultRequest } from "@/lib/messages";
 import type { CardMatch, IdentityMatch, LoginMatch } from "@/lib/types";
 
@@ -131,8 +135,9 @@ export function installUi(): void {
                 return;
             }
             if (state.kind === "new-password") {
-                const password = generatePassword(DEFAULT_GENERATOR_OPTIONS);
+                const password = generatePassword(await loadGeneratorOptions());
                 const result = fillGeneratedPassword(state.anchor, password);
+                void recordGeneratorPassword(password);
                 generated = {
                     password,
                     username: result.username,

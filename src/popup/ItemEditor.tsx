@@ -2,7 +2,11 @@ import { TriangleAlert } from "lucide";
 import { For, Show, createMemo, createSignal } from "solid-js";
 
 import { formatCardNumber } from "@/lib/cards";
-import { DEFAULT_GENERATOR_OPTIONS, generatePassword } from "@/lib/generator";
+import { generatePassword } from "@/lib/generator";
+import {
+    loadGeneratorOptions,
+    recordGeneratorPassword,
+} from "@/lib/generatorStore";
 import { sendVaultRequest } from "@/lib/messages";
 import {
     CipherType,
@@ -159,6 +163,12 @@ export function ItemEditor(props: ItemEditorProps) {
         setCard((previous) => ({ ...previous, [key]: value }));
     }
 
+    async function generateNewPassword() {
+        const generated = generatePassword(await loadGeneratorOptions());
+        setPassword(generated);
+        void recordGeneratorPassword(generated);
+    }
+
     function cancel() {
         if (!saving()) props.onClose();
     }
@@ -277,13 +287,7 @@ export function ItemEditor(props: ItemEditorProps) {
                                 variant="ghost"
                                 size="xs"
                                 class="-me-1"
-                                onClick={() =>
-                                    setPassword(
-                                        generatePassword(
-                                            DEFAULT_GENERATOR_OPTIONS
-                                        )
-                                    )
-                                }
+                                onClick={() => void generateNewPassword()}
                             >
                                 Generate
                             </Button>

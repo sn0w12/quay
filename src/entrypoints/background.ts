@@ -9,6 +9,7 @@ import {
     getPendingBasicAuth,
 } from "@/background/basicAuthApproval";
 import { resolveFaviconUrl } from "@/background/favicons";
+import { handleGeneratorMessage } from "@/background/generatorHistory";
 import {
     activePendingPasskey,
     decidePasskey,
@@ -98,6 +99,7 @@ interface RuntimeMessage {
     options?: unknown;
     conditional?: unknown;
     siteUrl?: unknown;
+    value?: unknown;
 }
 
 interface RuntimeSender {
@@ -385,6 +387,8 @@ function dispatchMessage(
     if (passkeyOperation !== undefined) return passkeyOperation;
     const content = handleContentMessage(message, sender, sendResponse);
     if (content !== undefined) return content;
+    const generator = handleGeneratorMessage(message, sendResponse);
+    if (generator !== undefined) return generator;
     if (!message.type || !message.type.startsWith("vault.")) {
         return false;
     }

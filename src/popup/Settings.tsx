@@ -1,6 +1,12 @@
 import { Lock, LogOut, RefreshCw, TriangleAlert } from "lucide";
-import { Show, createSignal } from "solid-js";
+import { Show, createSignal, onCleanup } from "solid-js";
 
+import { GENERATOR_HISTORY_TTL_MS } from "@/lib/generator";
+import {
+    loadGeneratorHistory,
+    loadGeneratorHistoryRetention,
+    saveGeneratorHistoryRetention,
+} from "@/lib/generatorStore";
 import { sendVaultRequest } from "@/lib/messages";
 import { Alert, AlertDescription, AlertTitle } from "@/ui/components/alert";
 import {
@@ -27,6 +33,19 @@ const LOCK_OPTIONS: SelectOption[] = [
     { value: "0", label: "Never" },
 ];
 
+const HOUR_MS = 60 * 60 * 1000;
+
+const HISTORY_RETENTION_OPTIONS: SelectOption[] = [
+    { value: String(HOUR_MS), label: "1 hour" },
+    { value: String(12 * HOUR_MS), label: "12 hours" },
+    { value: String(24 * HOUR_MS), label: "1 day" },
+    { value: String(3 * 24 * HOUR_MS), label: "3 days" },
+    { value: String(7 * 24 * HOUR_MS), label: "7 days" },
+    { value: String(GENERATOR_HISTORY_TTL_MS), label: "14 days" },
+    { value: String(30 * 24 * HOUR_MS), label: "30 days" },
+    { value: "0", label: "Never" },
+];
+
 interface SettingsPanelProps {
     data: VaultData;
     lockTimeoutMinutes: number;
@@ -42,6 +61,21 @@ export function SettingsPanel(props: SettingsPanelProps) {
     const [settingsError, setSettingsError] = createSignal<string | null>(null);
     const [signOutOpen, setSignOutOpen] = createSignal(false);
     const [signOutError, setSignOutError] = createSignal<string | null>(null);
+    const [historyRetentionMs, setHistoryRetentionMs] = createSignal(
+        GENERATOR_HISTORY_TTL_MS
+    );
+    const [historySettingsError, setHistorySettingsError] = createSignal<
+        string | null
+    >(null);
+    let disposed = false;
+
+    onCleanup(() => {
+        disposed = true;
+    });
+
+    void loadGeneratorHistoryRetention().then((value) => {
+        if (!disposed) setHistoryRetentionMs(value);
+    });
 
     async function syncNow() {
         if (syncing()) return;
@@ -71,6 +105,18 @@ export function SettingsPanel(props: SettingsPanelProps) {
             props.onLockTimeoutChange(result.lockTimeoutMinutes);
         } catch (caught) {
             setSettingsError(errorMessage(caught));
+        }
+    }
+
+    async function changeHistoryRetention(value: string) {
+        const next = Number(value);
+        setHistorySettingsError(null);
+        try {
+            await saveGeneratorHistoryRetention(next);
+            if (!disposed) setHistoryRetentionMs(next);
+            void loadGeneratorHistory();
+        } catch (caught) {
+            setHistorySettingsError(errorMessage(caught));
         }
     }
 
@@ -143,6 +189,29 @@ export function SettingsPanel(props: SettingsPanelProps) {
                     onValueChange={(value) => void changeLockTimeout(value)}
                 />
                 <Show when={settingsError()}>
+                    {(message) => (
+                        <Alert variant="error">
+                            <Icon icon={TriangleAlert} class="size-4" />
+                            <AlertTitle>Could not save</AlertTitle>
+                            <AlertDescription>{message()}</AlertDescription>
+                        </Alert>
+                    )}
+                </Show>
+            </div>
+
+            <div class="flex flex-col gap-1.5">
+                <span class="text-xs font-medium text-muted-foreground">
+                    Generator history
+                </span>
+                <SelectField
+                    label="Keep generated passwords for"
+                    value={String(historyRetentionMs())}
+                    items={HISTORY_RETENTION_OPTIONS}
+                    onValueChange={(value) =>
+                        void changeHistoryRetention(value)
+                    }
+                />
+                <Show when={historySettingsError()}>
                     {(message) => (
                         <Alert variant="error">
                             <Icon icon={TriangleAlert} class="size-4" />

@@ -13,7 +13,7 @@ import {
     TabsTab,
 } from "@/ui/components/tabs";
 
-import { GeneratorPanel } from "./Generator";
+import { GeneratorPanel, type GeneratorView } from "./Generator";
 import { ItemDetail } from "./ItemDetail";
 import { ItemEditor } from "./ItemEditor";
 import { SettingsPanel } from "./Settings";
@@ -42,6 +42,8 @@ export function VaultApp(props: VaultAppProps) {
     const [query, setQuery] = createSignal("");
     const [editor, setEditor] = createSignal<EditorState | null>(null);
     const [editorBusy, setEditorBusy] = createSignal(false);
+    const [generatorView, setGeneratorView] =
+        createSignal<GeneratorView>("generator");
     const [syncError, setSyncError] = createSignal<string | null>(
         props.data.syncError ?? null
     );
@@ -51,9 +53,14 @@ export function VaultApp(props: VaultAppProps) {
         () => props.data.items.find((item) => item.id === selectedId()) ?? null
     );
     const canGoBack = () =>
-        tab() === "vault" && Boolean(editor() || selectedItem());
+        (tab() === "vault" && Boolean(editor() || selectedItem())) ||
+        (tab() === "generator" && generatorView() === "history");
 
     function goBack() {
+        if (tab() === "generator") {
+            if (generatorView() === "history") setGeneratorView("generator");
+            return;
+        }
         if (tab() !== "vault") return;
         if (editor()) {
             if (!editorBusy()) setEditor(null);
@@ -68,6 +75,7 @@ export function VaultApp(props: VaultAppProps) {
             value === "generator" ||
             value === "settings"
         ) {
+            setGeneratorView("generator");
             setTab(value);
         }
     }
@@ -186,7 +194,10 @@ export function VaultApp(props: VaultAppProps) {
                 </TabsPanel>
 
                 <TabsPanel value="generator">
-                    <GeneratorPanel />
+                    <GeneratorPanel
+                        view={generatorView()}
+                        onViewChange={setGeneratorView}
+                    />
                 </TabsPanel>
 
                 <TabsPanel value="settings">
