@@ -1,5 +1,7 @@
 import { browser, type Browser } from "wxt/browser";
 
+import { openActionPopup } from "./actionPopup";
+
 export interface BasicAuthPromptChoice {
     id: string;
     name: string;
@@ -136,11 +138,9 @@ browser.windows.onRemoved.addListener((windowId) => {
 });
 
 function openBasicAuthUi(id: string): void {
-    if (typeof browser.action?.openPopup === "function") {
-        browser.action.openPopup().catch(() => openBasicAuthWindow(id));
-        return;
-    }
-    openBasicAuthWindow(id);
+    void openActionPopup().then((opened) => {
+        if (!opened) openBasicAuthWindow(id);
+    });
 }
 
 export function requestBasicAuthApproval(input: {

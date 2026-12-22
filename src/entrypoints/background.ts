@@ -83,9 +83,12 @@ function senderOrigin(url: string | undefined): string | null {
 }
 
 export default defineBackground(() => {
-    browser.storage.session
-        .setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" })
-        .catch(() => {});
+    const sessionStorage = browser.storage.session;
+    if (typeof sessionStorage.setAccessLevel === "function") {
+        sessionStorage
+            .setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" })
+            .catch(() => {});
+    }
 
     browser.runtime.onMessage.addListener((message, sender, sendResponse) => {
         if (message?.type === "basicAuth.pending") {

@@ -1,5 +1,7 @@
 import { browser, type Browser } from "wxt/browser";
 
+import { openActionPopup } from "./actionPopup";
+
 export interface PasskeyChoice {
     id: string;
     name: string;
@@ -161,11 +163,9 @@ browser.windows.onRemoved.addListener((windowId) => {
 });
 
 function openPasskeyUi(id: string): void {
-    if (typeof browser.action?.openPopup === "function") {
-        browser.action.openPopup().catch(() => openPasskeyWindow(id));
-        return;
-    }
-    openPasskeyWindow(id);
+    void openActionPopup().then((opened) => {
+        if (!opened) openPasskeyWindow(id);
+    });
 }
 
 export function requestPasskeyApproval(

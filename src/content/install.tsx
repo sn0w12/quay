@@ -44,6 +44,18 @@ function isOurNode(node: EventTarget | null): boolean {
     return node === shadowRoot.host || shadowRoot.contains(node);
 }
 
+function replaceFontUrl(
+    css: string,
+    path: string,
+    replacement: string
+): string {
+    const target = `url("${replacement}")`;
+    return css
+        .replaceAll(`url("${path}")`, target)
+        .replaceAll(`url('${path}')`, target)
+        .replaceAll(`url(${path})`, target);
+}
+
 export function installUi(): void {
     const scope = globalThis as Record<string, unknown>;
     if (scope[INSTALLED_MARKER]) return;
@@ -348,10 +360,14 @@ export function installUi(): void {
 
     function mount() {
         const fontUrl = browser.runtime.getURL("/inter-latin.woff2");
+        const serifUrl = browser.runtime.getURL(
+            "/instrument-serif-latin-400-normal.woff2"
+        );
         const fontFace = `@font-face{font-family:"Inter Variable";font-style:normal;font-display:swap;font-weight:100 900;src:url("${fontUrl}") format("woff2-variations");}`;
-        const patchedCss = String(cssText).replaceAll(
-            'url("/inter-latin.woff2")',
-            `url("${fontUrl}")`
+        const patchedCss = replaceFontUrl(
+            replaceFontUrl(String(cssText), "/inter-latin.woff2", fontUrl),
+            "/instrument-serif-latin-400-normal.woff2",
+            serifUrl
         );
         const extraCss = `
 @layer properties {
