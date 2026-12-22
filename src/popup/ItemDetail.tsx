@@ -1,4 +1,4 @@
-import { ArrowLeft, Pencil, Trash2, TriangleAlert } from "lucide";
+import { Pencil, Trash2, TriangleAlert } from "lucide";
 import { For, Show, createMemo, createSignal } from "solid-js";
 
 import { sendVaultRequest } from "@/lib/messages";
@@ -27,6 +27,7 @@ import {
     identityFullName,
     itemSiteUrl,
     openInTab,
+    PAGE_WRAPPER,
     websiteHref,
     websiteLabel,
     type VaultData,
@@ -142,20 +143,34 @@ export function ItemDetail(props: ItemDetailProps) {
     }
 
     return (
-        <div class="flex flex-col gap-3 px-3 py-3">
-            <div class="flex items-center justify-between gap-2">
-                <Button
-                    variant="ghost"
-                    class="text-muted-foreground"
-                    onClick={props.onBack}
-                >
-                    <Icon icon={ArrowLeft} class="size-3.5" />
-                    Vault
-                </Button>
+        <div class={PAGE_WRAPPER}>
+            <div class="flex justify-between gap-1">
+                <div class="flex items-center gap-1.5">
+                    <Favicon
+                        siteUrl={itemSiteUrl(props.item)}
+                        name={props.item.name}
+                        class="size-6"
+                    />
+                    <div class="flex min-w-0 flex-col">
+                        <h2 class="text-base leading-tight font-semibold break-words">
+                            {props.item.name}
+                        </h2>
+                        <Show when={folderName()}>
+                            {(name) => (
+                                <span class="text-xs text-muted-foreground">
+                                    {name()}
+                                </span>
+                            )}
+                        </Show>
+                    </div>
+                </div>
                 <div class="flex items-center gap-1">
-                    <Button variant="outline" onClick={props.onEdit}>
+                    <Button
+                        variant="outline"
+                        onClick={props.onEdit}
+                        aria-label="Edit Item"
+                    >
                         <Icon icon={Pencil} class="size-3.5" />
-                        Edit
                     </Button>
                     <Button
                         variant="destructive"
@@ -168,26 +183,6 @@ export function ItemDetail(props: ItemDetailProps) {
                     >
                         <Icon icon={Trash2} class="size-3.5" />
                     </Button>
-                </div>
-            </div>
-
-            <div class="flex items-center gap-2.5">
-                <Favicon
-                    siteUrl={itemSiteUrl(props.item)}
-                    name={props.item.name}
-                    class="size-9"
-                />
-                <div class="flex min-w-0 flex-col">
-                    <h2 class="text-base leading-tight font-semibold break-words">
-                        {props.item.name}
-                    </h2>
-                    <Show when={folderName()}>
-                        {(name) => (
-                            <span class="text-xs text-muted-foreground">
-                                {name()}
-                            </span>
-                        )}
-                    </Show>
                 </div>
             </div>
 

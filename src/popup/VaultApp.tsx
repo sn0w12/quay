@@ -1,15 +1,6 @@
-import {
-    KeyRound,
-    Lock,
-    RefreshCw,
-    Settings,
-    TriangleAlert,
-    WandSparkles,
-    X,
-} from "lucide";
+import { ArrowLeft, Lock, TriangleAlert, X } from "lucide";
 import { Show, createMemo, createSignal } from "solid-js";
 
-import { sendVaultRequest } from "@/lib/messages";
 import { CipherType, type VaultItem } from "@/lib/types";
 import { Alert, AlertDescription, AlertTitle } from "@/ui/components/alert";
 import { Button } from "@/ui/components/button";
@@ -50,6 +41,7 @@ export function VaultApp(props: VaultAppProps) {
     const [selectedId, setSelectedId] = createSignal<string | null>(null);
     const [query, setQuery] = createSignal("");
     const [editor, setEditor] = createSignal<EditorState | null>(null);
+    const [editorBusy, setEditorBusy] = createSignal(false);
     const [syncError, setSyncError] = createSignal<string | null>(
         props.data.syncError ?? null
     );
@@ -58,17 +50,16 @@ export function VaultApp(props: VaultAppProps) {
     const selectedItem = createMemo(
         () => props.data.items.find((item) => item.id === selectedId()) ?? null
     );
+    const canGoBack = () =>
+        tab() === "vault" && Boolean(editor() || selectedItem());
 
-    async function syncNow() {
-        setSyncError(null);
-        try {
-            const data = await sendVaultRequest<VaultData>({
-                type: "vault.sync",
-            });
-            props.onVault(data);
-        } catch (caught) {
-            setSyncError(errorMessage(caught));
+    function goBack() {
+        if (tab() !== "vault") return;
+        if (editor()) {
+            if (!editorBusy()) setEditor(null);
+            return;
         }
+        if (selectedItem()) setSelectedId(null);
     }
 
     function handleTabChange(value: string | null) {
@@ -85,29 +76,29 @@ export function VaultApp(props: VaultAppProps) {
         <div class="flex w-full flex-col">
             <Tabs value={tab()} onValueChange={handleTabChange}>
                 <div class="flex items-center gap-1 px-3 pt-3">
-                    <TabsList class="min-w-0 flex-1" aria-label="Sections">
-                        <TabsIndicator />
-                        <TabsTab value="vault" class="flex-1">
-                            <Icon icon={KeyRound} class="size-3.5" />
-                            Vault
-                        </TabsTab>
-                        <TabsTab value="generator" class="flex-1">
-                            <Icon icon={WandSparkles} class="size-3.5" />
-                            Generate
-                        </TabsTab>
-                        <TabsTab value="settings" class="flex-1">
-                            <Icon icon={Settings} class="size-3.5" />
-                            Settings
-                        </TabsTab>
-                    </TabsList>
                     <Button
                         variant="ghost"
                         size="icon"
-                        aria-label="Sync vault"
-                        onClick={syncNow}
+                        aria-label="Back"
+                        disabled={
+                            !canGoBack() || (Boolean(editor()) && editorBusy())
+                        }
+                        onClick={goBack}
                     >
-                        <Icon icon={RefreshCw} class="size-3.5" />
+                        <Icon icon={ArrowLeft} class="size-3.5" />
                     </Button>
+                    <TabsList class="min-w-0 flex-1" aria-label="Sections">
+                        <TabsIndicator />
+                        <TabsTab value="vault" class="flex-1">
+                            Vault
+                        </TabsTab>
+                        <TabsTab value="generator" class="flex-1">
+                            Generate
+                        </TabsTab>
+                        <TabsTab value="settings" class="flex-1">
+                            Settings
+                        </TabsTab>
+                    </TabsList>
                     <Button
                         variant="ghost"
                         size="icon"
@@ -187,6 +178,7 @@ export function VaultApp(props: VaultAppProps) {
                                 initialType={current().type}
                                 folders={props.data.folders}
                                 onClose={() => setEditor(null)}
+                                onBusyChange={setEditorBusy}
                                 onSaved={props.onVault}
                             />
                         )}

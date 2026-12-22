@@ -16,6 +16,7 @@ import { Icon } from "@/ui/components/icon";
 import { NumberSlider } from "@/ui/components/slider";
 import { CopyButton } from "@/ui/copy-button";
 import { LabeledSwitch } from "@/ui/labeled-switch";
+import { PAGE_WRAPPER } from "./shared";
 
 type FlagKey =
     | "lowercase"
@@ -65,7 +66,7 @@ export function GeneratorPanel() {
     }
 
     return (
-        <div class="flex flex-col gap-3 px-3 py-3">
+        <div class={PAGE_WRAPPER}>
             <Card class="min-h-8 flex-row items-center gap-2 rounded-lg px-2 before:rounded-[calc(var(--radius-lg)-1px)]">
                 <div
                     class="min-w-0 flex-1 font-mono text-sm leading-6 break-all text-foreground select-all"

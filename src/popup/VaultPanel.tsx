@@ -9,7 +9,7 @@ import { ScrollArea } from "@/ui/components/scroll-area";
 import { Favicon } from "@/ui/favicon";
 import { SearchInput } from "@/ui/search-input";
 
-import { itemMatches, itemSiteUrl, itemSubtitle, sortItems } from "./shared";
+import { itemMatches, itemSiteUrl, itemSubtitle, PAGE_WRAPPER, sortItems } from "./shared";
 
 interface VaultPanelProps {
     items: VaultItem[];
@@ -115,7 +115,7 @@ export function VaultPanel(props: VaultPanelProps) {
     );
 
     return (
-        <div class="flex flex-col gap-2 px-3 py-3">
+        <div class={PAGE_WRAPPER}>
             <div class="flex items-center gap-2">
                 <SearchInput
                     value={props.query}

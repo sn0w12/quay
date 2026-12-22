@@ -3,6 +3,8 @@ import { browser } from "wxt/browser";
 import { faviconUrlForUri } from "@/lib/matching";
 import { CipherType, type VaultItem, type VaultSnapshot } from "@/lib/types";
 
+export const PAGE_WRAPPER = "flex flex-col gap-2 px-3 pb-3 pt-2";
+
 export interface VaultData extends VaultSnapshot {
     syncError?: string | null;
 }

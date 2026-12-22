@@ -1,4 +1,4 @@
-import { ArrowLeft, TriangleAlert, WandSparkles } from "lucide";
+import { TriangleAlert, WandSparkles } from "lucide";
 import { For, Show, createMemo, createSignal } from "solid-js";
 
 import { DEFAULT_GENERATOR_OPTIONS, generatePassword } from "@/lib/generator";
@@ -22,7 +22,7 @@ import { Spinner } from "@/ui/components/spinner";
 import { Tabs, TabsIndicator, TabsList, TabsTab } from "@/ui/components/tabs";
 import { Textarea } from "@/ui/components/textarea";
 
-import { errorMessage, type VaultData } from "./shared";
+import { errorMessage, PAGE_WRAPPER, type VaultData } from "./shared";
 
 interface IdentityFieldConfig {
     key: keyof IdentityData;
@@ -80,6 +80,7 @@ interface ItemEditorProps {
     initialType: number;
     folders: Folder[];
     onClose: () => void;
+    onBusyChange?: (busy: boolean) => void;
     onSaved: (data: VaultData) => void;
 }
 
@@ -119,10 +120,6 @@ export function ItemEditor(props: ItemEditorProps) {
         setIdentity((previous) => ({ ...previous, [key]: value }));
     }
 
-    function close() {
-        if (!saving()) props.onClose();
-    }
-
     async function save() {
         setError(null);
         const itemName = name().trim();
@@ -158,6 +155,7 @@ export function ItemEditor(props: ItemEditorProps) {
                 : { identity: identity() }),
         };
         setSaving(true);
+        props.onBusyChange?.(true);
         try {
             const data = await sendVaultRequest<VaultData>({
                 type: "vault.saveItem",
@@ -169,24 +167,12 @@ export function ItemEditor(props: ItemEditorProps) {
             setError(errorMessage(caught));
         } finally {
             setSaving(false);
+            props.onBusyChange?.(false);
         }
     }
 
     return (
-        <div class="flex flex-col gap-4 px-3 py-3">
-            <div class="flex min-w-0 items-center gap-2">
-                <Button
-                    variant="ghost"
-                    size="sm"
-                    class="shrink-0 text-muted-foreground"
-                    disabled={saving()}
-                    onClick={close}
-                >
-                    <Icon icon={ArrowLeft} class="size-3.5" />
-                    Back
-                </Button>
-            </div>
-
+        <div class={PAGE_WRAPPER}>
             <Show when={!initial}>
                 <Tabs
                     value={String(type())}

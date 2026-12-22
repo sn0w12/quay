@@ -15,7 +15,7 @@ import { Icon } from "@/ui/components/icon";
 import { SelectField, type SelectOption } from "@/ui/components/select";
 import { CopyButton } from "@/ui/copy-button";
 
-import { errorMessage, type VaultData } from "./shared";
+import { errorMessage, PAGE_WRAPPER, type VaultData } from "./shared";
 
 const LOCK_OPTIONS: SelectOption[] = [
     { value: "1", label: "1 minute" },
@@ -80,7 +80,7 @@ export function SettingsPanel(props: SettingsPanelProps) {
     }
 
     return (
-        <div class="flex flex-col gap-3 px-3 py-3">
+        <div class={PAGE_WRAPPER}>
             <Card class="divide-y px-3">
                 <div class="flex items-center justify-between gap-3 py-2">
                     <span class="min-w-0 truncate text-sm font-medium">
