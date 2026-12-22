@@ -52,12 +52,12 @@ export function SelectField(props: Props) {
                         class="pointer-events-none -me-1 size-4 shrink-0 opacity-80"
                     />
                 </SelectTrigger>
-                <SelectContent class="relative z-50 min-w-(--anchor-width) origin-(--transform-origin) overflow-hidden rounded-lg border bg-popover text-foreground shadow-lg/5 outline-none not-dark:bg-clip-padding before:pointer-events-none before:absolute before:inset-0 before:rounded-[calc(var(--radius-lg)-1px)] before:shadow-[0_1px_--theme(--color-black/4%)] dark:before:shadow-[0_-1px_--theme(--color-white/6%)]">
+                <SelectContent class="z-50 flex max-h-(--available-height) min-w-(--anchor-width) max-w-(--available-width) origin-(--transform-origin) flex-col overflow-hidden rounded-lg border bg-popover p-1 text-foreground shadow-lg/5 outline-none not-dark:bg-clip-padding before:pointer-events-none before:absolute before:inset-0 before:rounded-[calc(var(--radius-lg)-1px)] before:shadow-[0_1px_--theme(--color-black/4%)] dark:before:shadow-[0_-1px_--theme(--color-white/6%)]">
                     <ScrollArea
-                        class="flex max-h-(--available-height) flex-col"
+                        class="flex h-auto max-h-(--available-height) min-h-0 flex-1 flex-col rounded-none border-0"
                         scrollFade
                     >
-                        <div class="flex flex-col p-1">
+                        <div class="flex flex-col">
                             <For each={props.items}>
                                 {(item) => (
                                     <SelectItem
