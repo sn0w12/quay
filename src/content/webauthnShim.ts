@@ -44,11 +44,16 @@ function buildCredential(
     data: Record<string, unknown>,
     credProps: boolean
 ): unknown {
-    const rawId = fromB64Url(String(data.credentialId ?? ""));
+    const id = String(data.credentialId ?? "");
+    const rawId = fromB64Url(id);
     const clientDataJSON = fromB64Url(String(data.clientDataJSON ?? ""));
     const transports = Array.isArray(data.transports)
         ? [...(data.transports as string[])]
         : ["internal", "hybrid"];
+    const publicKeyAlgorithm =
+        typeof data.publicKeyAlgorithm === "number"
+            ? data.publicKeyAlgorithm
+            : -7;
     const extensionResults = (): Record<string, unknown> =>
         credProps ? { credProps: { rk: true } } : {};
     const response =
@@ -62,10 +67,7 @@ function buildCredential(
                   getAuthenticatorData: () =>
                       fromB64Url(String(data.authenticatorData ?? "")),
                   getPublicKey: () => fromB64Url(String(data.publicKey ?? "")),
-                  getPublicKeyAlgorithm: () =>
-                      typeof data.publicKeyAlgorithm === "number"
-                          ? data.publicKeyAlgorithm
-                          : -7,
+                  getPublicKeyAlgorithm: () => publicKeyAlgorithm,
               }
             : {
                   clientDataJSON,
@@ -79,7 +81,7 @@ function buildCredential(
                           : null,
               };
     const credential = {
-        id: String(data.credentialId ?? ""),
+        id,
         rawId,
         type: "public-key",
         authenticatorAttachment: "platform",
@@ -87,22 +89,35 @@ function buildCredential(
         getClientExtensionResults: extensionResults,
         toJSON() {
             return {
-                id: this.id,
-                rawId: this.id,
+                id,
+                rawId: id,
                 type: "public-key",
                 authenticatorAttachment: "platform",
                 clientExtensionResults: extensionResults(),
                 response:
                     op === "create"
                         ? {
-                              clientDataJSON: data.clientDataJSON,
-                              attestationObject: data.attestationObject,
+                              clientDataJSON: String(
+                                  data.clientDataJSON ?? ""
+                              ),
+                              authenticatorData: String(
+                                  data.authenticatorData ?? ""
+                              ),
                               transports,
+                              publicKey: String(data.publicKey ?? ""),
+                              publicKeyAlgorithm,
+                              attestationObject: String(
+                                  data.attestationObject ?? ""
+                              ),
                           }
                         : {
-                              clientDataJSON: data.clientDataJSON,
-                              authenticatorData: data.authenticatorData,
-                              signature: data.signature,
+                              clientDataJSON: String(
+                                  data.clientDataJSON ?? ""
+                              ),
+                              authenticatorData: String(
+                                  data.authenticatorData ?? ""
+                              ),
+                              signature: String(data.signature ?? ""),
                               userHandle: data.userHandle ?? null,
                           },
             };
@@ -111,6 +126,21 @@ function buildCredential(
     try {
         if (typeof PublicKeyCredential !== "undefined") {
             Object.setPrototypeOf(credential, PublicKeyCredential.prototype);
+        }
+    } catch {
+        // Some browsers do not allow prototype changes here.
+    }
+    try {
+        const responsePrototype =
+            op === "create"
+                ? typeof AuthenticatorAttestationResponse !== "undefined"
+                    ? AuthenticatorAttestationResponse.prototype
+                    : null
+                : typeof AuthenticatorAssertionResponse !== "undefined"
+                  ? AuthenticatorAssertionResponse.prototype
+                  : null;
+        if (responsePrototype) {
+            Object.setPrototypeOf(response, responsePrototype);
         }
     } catch {
         // Some browsers do not allow prototype changes here.
