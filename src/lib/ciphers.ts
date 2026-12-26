@@ -433,7 +433,8 @@ export function mergeItemInput(
 
 export async function encryptItemInput(
     userKey: SymmetricKey,
-    input: ItemInput
+    input: ItemInput,
+    encryptedFor?: string
 ): Promise<Record<string, unknown>> {
     const payload: Record<string, unknown> = {
         type: input.type,
@@ -442,6 +443,7 @@ export async function encryptItemInput(
         favorite: Boolean(input.favorite),
         folderId: input.folderId ?? null,
         reprompt: input.reprompt ?? 0,
+        encryptedFor,
     };
 
     if (input.type === CipherType.Login) {

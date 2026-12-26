@@ -260,17 +260,22 @@ describe("cipher encryption", () => {
     });
 
     it("encrypts a login item into Vaultwarden's payload shape", async () => {
-        const payload = await encryptItemInput(userKey, {
-            type: CipherType.Login,
-            name: "Example",
-            notes: "note",
-            folderId: "folder-1",
-            login: {
-                username: "user",
-                password: "pass",
-                uris: ["https://example.com", "  "],
+        const payload = await encryptItemInput(
+            userKey,
+            {
+                type: CipherType.Login,
+                name: "Example",
+                notes: "note",
+                folderId: "folder-1",
+                login: {
+                    username: "user",
+                    password: "pass",
+                    uris: ["https://example.com", "  "],
+                },
             },
-        });
+            "user-1"
+        );
+        expect(payload.encryptedFor).toBe("user-1");
         expect(payload.type).toBe(CipherType.Login);
         expect(payload.folderId).toBe("folder-1");
         expect(typeof payload.name).toBe("string");

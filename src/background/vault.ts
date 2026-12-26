@@ -126,6 +126,7 @@ interface AuthRecord {
     serverUrl: string;
     email: string;
     deviceId: string;
+    userId?: string | null;
     refreshToken: string;
     protectedUserKey: string;
     kdf: number;
@@ -474,6 +475,14 @@ async function syncFromServer(): Promise<void> {
     const raw = await withToken((token) =>
         fetchSync(current.auth.serverUrl, token)
     );
+    const profileId =
+        typeof raw.profile?.id === "string" && raw.profile.id
+            ? raw.profile.id
+            : null;
+    if (profileId && current.auth.userId !== profileId) {
+        auth = { ...current.auth, userId: profileId };
+        await saveAuth();
+    }
     const items = await decryptCiphers(
         current.userKey,
         raw.ciphers,
@@ -561,6 +570,7 @@ async function signIn(input: {
         serverUrl,
         email,
         deviceId,
+        userId: null,
         refreshToken: token.refreshToken,
         protectedUserKey: token.key,
         kdf: kdf.kdf,
@@ -650,6 +660,28 @@ async function unlockVault(
     return snapshot(syncError);
 }
 
+async function resolveUserId(
+    current: ReturnType<typeof requireSession>
+): Promise<string> {
+    const stored = current.auth.userId ?? cache?.raw.profile?.id ?? null;
+    if (stored) {
+        if (current.auth.userId !== stored) {
+            auth = { ...current.auth, userId: stored };
+            await saveAuth();
+        }
+        return stored;
+    }
+    await syncFromServer();
+    const refreshed = auth?.userId ?? cache?.raw.profile?.id ?? null;
+    if (!refreshed) {
+        throw new VaultError(
+            "missing-user-id",
+            "Could not determine your account id. Sync and try again."
+        );
+    }
+    return refreshed;
+}
+
 async function saveItem(
     input: ItemInput
 ): Promise<VaultSnapshot & { syncError?: string | null }> {
@@ -689,10 +721,14 @@ async function saveItem(
                 "Add a username, password, or website"
             );
     }
-    const payload = await encryptItemInput(current.userKey, {
-        ...merged,
-        name,
-    });
+    const payload = await encryptItemInput(
+        current.userKey,
+        {
+            ...merged,
+            name,
+        },
+        await resolveUserId(current)
+    );
     await withToken(async (token) => {
         if (input.id) {
             await updateCipher(
